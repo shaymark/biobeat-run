@@ -1,12 +1,12 @@
 package com.biobeat.run.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,24 +23,33 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
-import androidx.compose.ui.graphics.drawscope.clipRect
 import com.biobeat.run.domain.AppLanguage
 import com.biobeat.run.domain.IntervalPhase
 import com.biobeat.run.domain.IntervalSpec
@@ -297,34 +306,41 @@ fun NavyHeader(
     applyStatusBarInset: Boolean = true,
 ) {
     val colors = biobeatColors()
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(colors.header)
-            .then(if (applyStatusBarInset) Modifier.statusBarsPadding() else Modifier)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-    ) {
-        if (onBack != null) {
-            BackBarButton(onBack)
-            Spacer(Modifier.height(10.dp))
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BiobeatLogo(size = 36.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("biobeat  ·  RUN", color = colors.onHeader, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                Text(title, color = colors.onHeader, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+    Column(Modifier.fillMaxWidth().background(colors.header)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .then(if (applyStatusBarInset) Modifier.statusBarsPadding() else Modifier)
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+        ) {
+            if (onBack != null) {
+                BackBarButton(onBack)
+                Spacer(Modifier.height(10.dp))
             }
-            ThemeToggleButton()
-            if (profile != null && onProfile != null) {
-                Spacer(Modifier.width(8.dp))
-                ProfileChip(profile, onProfile)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BiobeatLogo(size = 36.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("biobeat  ·  RUN", color = colors.onHeader, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(title, color = colors.onHeader, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                }
+                ThemeToggleButton()
+                if (profile != null && onProfile != null) {
+                    Spacer(Modifier.width(8.dp))
+                    ProfileChip(profile, onProfile)
+                }
+            }
+            if (subtitle != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(subtitle, color = colors.onHeaderMuted, fontSize = 14.sp)
             }
         }
-        if (subtitle != null) {
-            Spacer(Modifier.height(6.dp))
-            Text(subtitle, color = colors.onHeader, fontSize = 14.sp)
-        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(colors.headerBorder),
+        )
     }
 }
 
@@ -495,10 +511,14 @@ private fun MetricCard(label: String, value: String, modifier: Modifier) {
     }
 }
 
-internal const val ROUTE_MAP_TILE_Z = 0f
-internal const val ROUTE_MAP_OVERLAY_Z = 1f
+internal data class RouteMapTileBounds(
+    val north: Double,
+    val south: Double,
+    val west: Double,
+    val east: Double,
+)
 
-private data class RouteMapProjection(
+internal data class RouteMapProjection(
     val minLat: Double,
     val minLon: Double,
     val latSpan: Double,
@@ -512,7 +532,10 @@ private data class RouteMapProjection(
     }
 }
 
-private fun routeMapProjection(route: List<RoutePoint>, tiles: List<OsmTile>): RouteMapProjection {
+internal fun routeMapProjection(
+    route: List<RoutePoint>,
+    tiles: List<RouteMapTileBounds> = emptyList(),
+): RouteMapProjection {
     val lats = route.map { it.lat } + tiles.flatMap { listOf(it.north, it.south) }
     val lons = route.map { it.lon } + tiles.flatMap { listOf(it.west, it.east) }
     val minLat = lats.min()
@@ -527,6 +550,80 @@ private fun routeMapProjection(route: List<RoutePoint>, tiles: List<OsmTile>): R
     )
 }
 
+internal fun OsmTile.bounds(): RouteMapTileBounds = RouteMapTileBounds(
+    north = north,
+    south = south,
+    west = west,
+    east = east,
+)
+
+internal fun rasterizeRouteMap(
+    width: Int,
+    height: Int,
+    route: List<RoutePoint>,
+    tiles: List<OsmTile>,
+    colors: BiobeatColors,
+    density: Density,
+    layoutDirection: LayoutDirection,
+): ImageBitmap {
+    val image = ImageBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1))
+    CanvasDrawScope().draw(
+        density = density,
+        layoutDirection = layoutDirection,
+        canvas = Canvas(image),
+        size = Size(image.width.toFloat(), image.height.toFloat()),
+    ) {
+        drawRouteMap(route, tiles, colors)
+    }
+    return image
+}
+
+private fun DrawScope.drawRouteMap(
+    route: List<RoutePoint>,
+    tiles: List<OsmTile>,
+    colors: BiobeatColors,
+) {
+    drawRect(colors.mapPlaceholder)
+    if (route.isEmpty()) {
+        drawCircle(colors.primary.copy(alpha = 0.3f), radius = size.minDimension / 6f, center = center)
+        return
+    }
+    val projection = routeMapProjection(route, tiles.map { it.bounds() })
+    clipRect {
+        tiles.forEach { tile ->
+            val topLeft = projection.project(tile.north, tile.west, size.width, size.height)
+            val bottomRight = projection.project(tile.south, tile.east, size.width, size.height)
+            drawImage(
+                image = tile.bitmap,
+                dstOffset = IntOffset(topLeft.x.toInt(), topLeft.y.toInt()),
+                dstSize = IntSize(
+                    (bottomRight.x - topLeft.x).toInt().coerceAtLeast(1),
+                    (bottomRight.y - topLeft.y).toInt().coerceAtLeast(1),
+                ),
+            )
+        }
+    }
+    val halo = if (colors.isDark) Color.Black.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.92f)
+    for (i in 1 until route.size) {
+        val a = projection.project(route[i - 1].lat, route[i - 1].lon, size.width, size.height)
+        val b = projection.project(route[i].lat, route[i].lon, size.width, size.height)
+        val color = when (route[i].phase) {
+            IntervalPhase.RUN, IntervalPhase.FREE_RUN -> colors.walk
+            else -> colors.run
+        }
+        drawLine(halo, a, b, strokeWidth = 14f, cap = StrokeCap.Round)
+        drawLine(color, a, b, strokeWidth = 8f, cap = StrokeCap.Round)
+    }
+    val start = projection.project(route.first().lat, route.first().lon, size.width, size.height)
+    val end = projection.project(route.last().lat, route.last().lon, size.width, size.height)
+    drawCircle(halo, radius = 15f, center = start)
+    drawCircle(halo, radius = 15f, center = end)
+    drawCircle(colors.run, radius = 12f, center = start)
+    drawCircle(colors.onBackground, radius = 12f, center = end)
+    drawCircle(colors.logoMark, radius = 5f, center = start)
+    drawCircle(colors.walk, radius = 5f, center = end)
+}
+
 @Composable
 fun RouteMap(
     route: List<RoutePoint>,
@@ -534,55 +631,33 @@ fun RouteMap(
     tiles: List<OsmTile> = emptyList(),
 ) {
     val colors = biobeatColors()
-    Box(
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    BoxWithConstraints(
         modifier
             .clip(RoundedCornerShape(16.dp))
             .background(colors.mapPlaceholder),
     ) {
-        if (route.isEmpty()) {
-            Canvas(Modifier.fillMaxSize().zIndex(ROUTE_MAP_OVERLAY_Z)) {
-                drawCircle(colors.primary.copy(alpha = 0.3f), radius = size.minDimension / 6f, center = center)
-            }
-            return@Box
+        val widthPx = constraints.maxWidth
+        val heightPx = constraints.maxHeight
+        if (widthPx <= 0 || heightPx <= 0) return@BoxWithConstraints
+        val bitmap = remember(route, tiles, colors, widthPx, heightPx, density, layoutDirection) {
+            rasterizeRouteMap(
+                width = widthPx,
+                height = heightPx,
+                route = route,
+                tiles = tiles,
+                colors = colors,
+                density = density,
+                layoutDirection = layoutDirection,
+            )
         }
-        val projection = routeMapProjection(route, tiles)
-        Canvas(Modifier.fillMaxSize().zIndex(ROUTE_MAP_TILE_Z)) {
-            clipRect {
-                tiles.forEach { tile ->
-                    val topLeft = projection.project(tile.north, tile.west, size.width, size.height)
-                    val bottomRight = projection.project(tile.south, tile.east, size.width, size.height)
-                    drawImage(
-                        image = tile.bitmap,
-                        dstOffset = IntOffset(topLeft.x.toInt(), topLeft.y.toInt()),
-                        dstSize = IntSize(
-                            (bottomRight.x - topLeft.x).toInt().coerceAtLeast(1),
-                            (bottomRight.y - topLeft.y).toInt().coerceAtLeast(1),
-                        ),
-                    )
-                }
-            }
-        }
-        Canvas(Modifier.fillMaxSize().zIndex(ROUTE_MAP_OVERLAY_Z)) {
-            val halo = if (colors.isDark) Color.Black.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.92f)
-            for (i in 1 until route.size) {
-                val a = projection.project(route[i - 1].lat, route[i - 1].lon, size.width, size.height)
-                val b = projection.project(route[i].lat, route[i].lon, size.width, size.height)
-                val color = when (route[i].phase) {
-                    IntervalPhase.RUN, IntervalPhase.FREE_RUN -> colors.walk
-                    else -> colors.run
-                }
-                drawLine(halo, a, b, strokeWidth = 14f, cap = StrokeCap.Round)
-                drawLine(color, a, b, strokeWidth = 8f, cap = StrokeCap.Round)
-            }
-            val start = projection.project(route.first().lat, route.first().lon, size.width, size.height)
-            val end = projection.project(route.last().lat, route.last().lon, size.width, size.height)
-            drawCircle(halo, radius = 15f, center = start)
-            drawCircle(halo, radius = 15f, center = end)
-            drawCircle(colors.run, radius = 12f, center = start)
-            drawCircle(colors.onBackground, radius = 12f, center = end)
-            drawCircle(colors.logoMark, radius = 5f, center = start)
-            drawCircle(colors.walk, radius = 5f, center = end)
-        }
+        Image(
+            bitmap = bitmap,
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.FillBounds,
+        )
     }
 }
 

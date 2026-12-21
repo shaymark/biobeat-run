@@ -4,8 +4,6 @@ import com.biobeat.run.domain.IntervalPhase
 import com.biobeat.run.domain.RoutePoint
 import com.biobeat.run.domain.RouteShareGeometry
 import com.biobeat.run.domain.routeShareFileName
-import com.biobeat.run.ui.ROUTE_MAP_OVERLAY_Z
-import com.biobeat.run.ui.ROUTE_MAP_TILE_Z
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -83,10 +81,4 @@ class RouteShareTest {
         assertEquals("route_w1d1.png", routeShareFileName("w1d1"))
     }
 
-    @Test
-    fun routeOverlayAlwaysDrawsAboveMapTiles() {
-        assertTrue(ROUTE_MAP_OVERLAY_Z > ROUTE_MAP_TILE_Z)
-        assertEquals(0f, ROUTE_MAP_TILE_Z)
-        assertEquals(1f, ROUTE_MAP_OVERLAY_Z)
-    }
 }

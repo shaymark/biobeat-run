@@ -1,5 +1,6 @@
 package com.biobeat.run
 
+import androidx.compose.ui.graphics.Color
 import com.biobeat.run.data.PersistedState
 import com.biobeat.run.data.decodeThemePreference
 import com.biobeat.run.data.encodeThemePreference
@@ -8,6 +9,8 @@ import com.biobeat.run.domain.parseThemeMode
 import com.biobeat.run.domain.resolveDarkTheme
 import com.biobeat.run.domain.themeModeLabelHe
 import com.biobeat.run.domain.toggledLightDarkMode
+import com.biobeat.run.ui.DarkBiobeatColors
+import com.biobeat.run.ui.LightBiobeatColors
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
@@ -92,5 +95,24 @@ class ThemeModeTest {
         assertEquals("לפי המכשיר", themeModeLabelHe(ThemeMode.SYSTEM))
         assertEquals("מצב יום", themeModeLabelHe(ThemeMode.LIGHT))
         assertEquals("מצב לילה", themeModeLabelHe(ThemeMode.DARK))
+    }
+
+    @Test
+    fun lightModeHeadersUseBrightBackgroundAndDarkForeground() {
+        assertEquals(Color(0xFFFFFFFF), LightBiobeatColors.header)
+        assertEquals(Color(0xFF0F172A), LightBiobeatColors.onHeader)
+        assertEquals(Color(0xFF334155), LightBiobeatColors.onHeaderMuted)
+        assertEquals(Color(0xFFF1F5F9), LightBiobeatColors.headerChip)
+        assertEquals(Color(0xFFE2E8F0), LightBiobeatColors.headerBorder)
+        assertFalse(LightBiobeatColors.isDark)
+    }
+
+    @Test
+    fun darkModeHeadersStayFlatDarkSlateWithLightText() {
+        assertEquals(Color(0xFF131C2E), DarkBiobeatColors.header)
+        assertEquals(Color(0xFFF8FAFC), DarkBiobeatColors.onHeader)
+        assertEquals(Color(0xFFF8FAFC), DarkBiobeatColors.onHeaderMuted)
+        assertEquals(Color(0xFF1E293B), DarkBiobeatColors.headerChip)
+        assertTrue(DarkBiobeatColors.isDark)
     }
 }

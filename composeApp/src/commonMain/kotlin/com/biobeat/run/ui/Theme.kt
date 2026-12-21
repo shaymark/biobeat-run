@@ -37,7 +37,9 @@ data class BiobeatColors(
     val danger: Color,
     val header: Color,
     val onHeader: Color,
+    val onHeaderMuted: Color,
     val headerChip: Color,
+    val headerBorder: Color,
     val softPrimary: Color,
     val mapPlaceholder: Color,
     val shareCard: Color,
@@ -61,9 +63,11 @@ val LightBiobeatColors = BiobeatColors(
     run = Color(0xFF16A34A),
     walk = Color(0xFFD97706),
     danger = Color(0xFFDC2626),
-    header = Color(0xFF0F172A),
-    onHeader = Color(0xFFFFFFFF),
-    headerChip = Color(0x1FFFFFFF),
+    header = Color(0xFFFFFFFF),
+    onHeader = Color(0xFF0F172A),
+    onHeaderMuted = Color(0xFF334155),
+    headerChip = Color(0xFFF1F5F9),
+    headerBorder = Color(0xFFE2E8F0),
     softPrimary = Color(0xFFE0F7FC),
     mapPlaceholder = Color(0xFFE2E8F0),
     shareCard = Color(0xFF0F172A),
@@ -89,7 +93,9 @@ val DarkBiobeatColors = BiobeatColors(
     danger = Color(0xFFEF4444),
     header = Color(0xFF131C2E),
     onHeader = Color(0xFFF8FAFC),
+    onHeaderMuted = Color(0xFFF8FAFC),
     headerChip = Color(0xFF1E293B),
+    headerBorder = Color(0xFF131C2E),
     softPrimary = Color(0xFF123044),
     mapPlaceholder = Color(0xFF1E293B),
     shareCard = Color(0xFF131C2E),
@@ -231,7 +237,7 @@ fun BiobeatTheme(
     }
     ApplySystemBars(
         isDarkTheme = isDark,
-        headerIsDark = true,
+        headerIsDark = isDark,
         followSystem = themeMode == ThemeMode.SYSTEM,
     )
     CompositionLocalProvider(
