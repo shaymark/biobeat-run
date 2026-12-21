@@ -17,8 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -62,6 +60,7 @@ import com.biobeat.run.domain.formatPace
 import com.biobeat.run.domain.phaseLabelHe
 import com.biobeat.run.domain.toDefinition
 import com.biobeat.run.platform.currentTimeMillis
+import com.biobeat.run.platform.openUrl
 import com.biobeat.run.platform.randomId
 import com.biobeat.run.platform.shareWorkout
 import com.biobeat.run.workout.WorkoutRuntime
@@ -120,17 +119,13 @@ fun BiobeatRunApp() {
 
         when (val current = overlay) {
             Overlay.None -> Scaffold(
-                containerColor = Ice,
+                containerColor = Color.Transparent,
                 bottomBar = {
-                    NavigationBar(containerColor = Color.White) {
-                        NavigationBarItem(tab == Tab.HOME, { tab = Tab.HOME }, icon = { Text("🏠") }, label = { Text("בית") })
-                        NavigationBarItem(tab == Tab.PLAN, { tab = Tab.PLAN }, icon = { Text("📋") }, label = { Text("תוכנית") })
-                        NavigationBarItem(tab == Tab.HISTORY, { tab = Tab.HISTORY }, icon = { Text("🗺️") }, label = { Text("היסטוריה") })
-                        NavigationBarItem(tab == Tab.SOCIAL, { tab = Tab.SOCIAL }, icon = { Text("👥") }, label = { Text("צוות") })
-                    }
+                    AthleticBottomBar(tab.ordinal) { tab = Tab.entries[it] }
                 },
             ) { padding ->
                 Box(Modifier.padding(padding).fillMaxSize()) {
+                    AthleticBackdrop()
                     when (tab) {
                         Tab.HOME -> HomeScreen(
                             profile = profile,
@@ -239,6 +234,7 @@ private fun shareCompleted(workout: CompletedWorkout) {
         appendLine("ריצה: ${formatKmh(run.kmh)} · ${formatPace(run.paceMinPerKm)}")
         appendLine("הליכה: ${formatKmh(walk.kmh)} · ${formatPace(walk.paceMinPerKm)}")
         appendLine("הבריאות מתחילה בנו")
+        appendLine("הצטרפו ללוח המובילים ולהורדת האפליקציה: $LEADERBOARD_URL")
     }
     shareWorkout("Biobeat Run", text, null)
 }
@@ -251,7 +247,8 @@ private fun OnboardingScreen(onJoin: (String, String, String, String) -> Unit) {
     var color by remember { mutableStateOf("#00B4D8") }
     val emojis = listOf("🏃", "🚶", "💪", "🔥", "⭐", "🌟", "🎯", "❤️")
     val colors = listOf("#00B4D8", "#F59E0B", "#52B734", "#1A1044", "#6366F1")
-    Column(Modifier.fillMaxSize().background(Ice).verticalScroll(rememberScrollState())) {
+    AthleticScreen {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         NavyHeader("Walk the Talk", TrainingPlan.SLOGAN)
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             BiobeatLogo(size = 84.dp, pulse = true)
@@ -275,6 +272,7 @@ private fun OnboardingScreen(onJoin: (String, String, String, String) -> Unit) {
             }
         }
     }
+    }
 }
 
 @Composable
@@ -296,32 +294,22 @@ private fun HomeScreen(
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         NavyHeader("שלום ${profile.name}", TrainingPlan.PROGRAM_SUBTITLE)
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            IceCard {
-                Text("מרתון תל אביב 2027", color = Amber, fontWeight = FontWeight.Bold)
-                Text("$days ימים לקו הסיום", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Navy)
-                Text(TrainingPlan.SLOGAN, color = Cyan, fontWeight = FontWeight.Bold)
-            }
-            IceCard {
-                Text("האימון הבא בתוכנית", color = TextMuted)
-                Text(next.titleHe, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                Text(next.subtitleHe.ifBlank { next.notesHe }, color = TextMuted)
-                Spacer(Modifier.height(8.dp))
-                PrimaryButton("התחלת אימון") { onStart(next) }
+            MarathonHeroCard(days, TrainingPlan.SLOGAN)
+            WorkoutCard(
+                icon = "🏃",
+                title = next.titleHe,
+                subtitle = next.subtitleHe.ifBlank { next.notesHe },
+                accent = Cyan,
+            ) {
+                PrimaryButton("התחל אימון 🏃") { onStart(next) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                StatChip("רצף", "${Gamification.streak(workouts)}", Amber)
-                StatChip("אימונים", "${workouts.size}", Cyan)
-                StatChip("ק\"מ", formatDistanceKm(workouts.sumOf { it.totalDistanceMeters }), Green)
-                StatChip("תוכנית", "${PlanAdherence.planAdherencePct(workouts)}%", Navy)
+                StatChip("רצף", "${Gamification.streak(workouts)}", Amber, "🔥")
+                StatChip("אימונים", "${workouts.size}", Cyan, "👟")
+                StatChip("ק\"מ", formatDistanceKm(workouts.sumOf { it.totalDistanceMeters }), Green, "📍")
+                StatChip("תוכנית", "${PlanAdherence.planAdherencePct(workouts)}%", Navy, "🏆")
             }
-            IceCard {
-                Text("אתגר שבועי של צוות ביוביט", fontWeight = FontWeight.Bold)
-                val km = team?.weeklyKm ?: 0.0
-                val goal = team?.weeklyGoalKm ?: 80.0
-                Text("${km} / $goal ק\"מ · ${team?.weeklyWorkouts ?: 0} אימונים השבוע")
-                Spacer(Modifier.height(8.dp))
-                LinearProgressIndicator(progress = { (km / goal).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = Cyan)
-            }
+            WeeklyKmMeter(team?.weeklyKm ?: 0.0, team?.weeklyGoalKm ?: 80.0, team?.weeklyWorkouts ?: 0)
             IceCard {
                 Text("הישגים", fontWeight = FontWeight.Bold)
                 Badges.all.chunked(2).forEach { row ->
@@ -339,7 +327,7 @@ private fun HomeScreen(
                     Spacer(Modifier.height(8.dp))
                 }
             }
-            PrimaryButton("ריצה חופשית", onClick = onFreeRun)
+            AmberButton("ריצה חופשית 👟", onClick = onFreeRun)
             PrimaryButton("יצירת אימון חדש", onClick = onCustom)
             TextButton(onClick = onTips) { Text("טיפים לאימון") }
             TextButton(onClick = onPlan) { Text("לכל תוכנית 5 השבועות") }
@@ -365,14 +353,17 @@ private fun PlanScreen(
                     week.noteHe?.let { Text(it, color = Amber, fontWeight = FontWeight.Bold) }
                     TrainingPlan.weekWorkouts(week.number).forEach { workout ->
                         val done = workout.id in completedIds
-                        Column(
-                            Modifier.fillMaxWidth().padding(vertical = 8.dp).clickable { onStart(workout) },
-                        ) {
-                            Text((if (done) "✅ " else "") + workout.titleHe, fontWeight = FontWeight.Bold)
-                            Text(workout.subtitleHe.ifBlank { workout.notesHe }, color = TextMuted, fontSize = 13.sp)
-                            if (workout.notesHe.isNotBlank() && workout.subtitleHe.isNotBlank()) {
-                                Text(workout.notesHe, color = Cyan, fontSize = 12.sp)
-                            }
+                        Spacer(Modifier.height(8.dp))
+                        WorkoutCard(
+                            icon = if (done) "🏆" else "⏱️",
+                            title = workout.titleHe,
+                            subtitle = workout.subtitleHe.ifBlank { workout.notesHe },
+                            accent = if (done) Green else Cyan,
+                            done = done,
+                            onClick = { onStart(workout) },
+                        )
+                        if (workout.notesHe.isNotBlank() && workout.subtitleHe.isNotBlank()) {
+                            Text(workout.notesHe, color = Cyan, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, start = 8.dp))
                         }
                     }
                 }
@@ -380,9 +371,7 @@ private fun PlanScreen(
             if (custom.isNotEmpty()) {
                 SectionTitle("האימונים שלי")
                 custom.forEach { draft ->
-                    IceCard { 
-                        Text(draft.title, fontWeight = FontWeight.Bold)
-                        Text("${draft.runMin} דק' ריצה + ${draft.walkMin} דק' הליכה × ${draft.repeats}", color = TextMuted)
+                    WorkoutCard("👟", draft.title, "${draft.runMin} דק' ריצה + ${draft.walkMin} דק' הליכה × ${draft.repeats}") {
                         PrimaryButton("התחלה") { onStart(draft.toDefinition()) }
                     }
                 }
@@ -390,9 +379,7 @@ private fun PlanScreen(
             if (teamPlan.isNotEmpty()) {
                 SectionTitle("אימוני צוות נוספים")
                 teamPlan.forEach { extra ->
-                    IceCard {
-                        Text(extra.title, fontWeight = FontWeight.Bold)
-                        Text("${extra.runMin}+${extra.walkMin} × ${extra.repeats}", color = TextMuted)
+                    WorkoutCard("🔥", extra.title, "${extra.runMin}+${extra.walkMin} × ${extra.repeats}") {
                         PrimaryButton("התחלה") {
                             onStart(
                                 CustomWorkoutDraft(extra.id, extra.title, extra.warmupMin, extra.runMin, extra.walkMin, extra.repeats, extra.cooldownMin)
@@ -417,14 +404,28 @@ private fun StartWorkoutScreen(
     onStart: (Boolean) -> Unit,
 ) {
     var warmup by remember { mutableStateOf(workout.kind != WorkoutKind.FREE_RUN) }
-    Column(Modifier.fillMaxSize().background(Ice).verticalScroll(rememberScrollState())) {
+    AthleticScreen {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         NavyHeader(workout.titleHe, workout.subtitleHe)
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(workout.notesHe, color = TextMuted)
+            IceCard {
+                Text(workout.notesHe, color = TextMuted)
+            }
             if (workout.kind != WorkoutKind.FREE_RUN) {
                 Text("אינטרוולים", fontWeight = FontWeight.Bold)
                 workout.buildIntervals(warmup).forEach { spec ->
-                    Text("• ${phaseLabelHe(spec.phase)} · ${formatDuration(spec.durationSec)}", color = phaseColor(spec.phase))
+                    WorkoutCard(
+                        icon = when (spec.phase) {
+                            com.biobeat.run.domain.IntervalPhase.RUN -> "🏃"
+                            com.biobeat.run.domain.IntervalPhase.WALK -> "🚶"
+                            com.biobeat.run.domain.IntervalPhase.WARMUP -> "🔥"
+                            com.biobeat.run.domain.IntervalPhase.COOLDOWN -> "❄️"
+                            else -> "👟"
+                        },
+                        title = phaseLabelHe(spec.phase),
+                        subtitle = formatDuration(spec.durationSec),
+                        accent = phaseColor(spec.phase),
+                    )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("חימום ושחרור 5 דק'", modifier = Modifier.weight(1f))
@@ -435,9 +436,10 @@ private fun StartWorkoutScreen(
                 Text(if (outdoor) "מצב חוץ · GPS" else "מסילה / פנים", modifier = Modifier.weight(1f))
                 Switch(outdoor, onOutdoor)
             }
-            PrimaryButton("יוצאים לדרך") { onStart(warmup) }
+            PrimaryButton("התחל אימון 🏃") { onStart(warmup) }
             TextButton(onClick = onBack) { Text("חזרה") }
         }
+    }
     }
 }
 
@@ -446,30 +448,35 @@ private fun LiveWorkoutScreen(runtime: WorkoutRuntime, onFinished: (CompletedWor
     val live by runtime.state.collectAsState()
     val state = live ?: return
     val phase = state.snapshot.phase
-    val bg = phaseColor(phase)
     var confirmDistance by remember { mutableStateOf("") }
     var askDistance by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().background(bg)) {
+    val currentSpec = state.snapshot.current
+    val intervalProgress = if (currentSpec == null || currentSpec.durationSec <= 0) 1f
+    else 1f - (state.snapshot.remainingSec.toFloat() / currentSpec.durationSec.toFloat())
+    AthleticScreen(dark = true) {
+        Box(Modifier.fillMaxSize().background(phaseColor(phase).copy(alpha = 0.28f)))
         Column(Modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(phaseLabelHe(phase), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             state.snapshot.setLabel?.let { Text(it, color = Color.White) }
-            Spacer(Modifier.height(12.dp))
-            Box(contentAlignment = Alignment.Center) {
-                if (phase == com.biobeat.run.domain.IntervalPhase.RUN) BiobeatLogo(size = 92.dp, pulse = true)
-                Text(formatDuration(state.snapshot.remainingSec), color = Color.White, fontSize = 64.sp, fontWeight = FontWeight.Bold)
-            }
+            Spacer(Modifier.height(8.dp))
+            PulseTimer(
+                remainingLabel = formatDuration(state.snapshot.remainingSec),
+                running = phase == com.biobeat.run.domain.IntervalPhase.RUN || phase == com.biobeat.run.domain.IntervalPhase.FREE_RUN,
+                phase = phase,
+            )
             val next = state.snapshot.next
             Text(
                 if (next != null) "הבא: ${next.durationSec / 60} דק' ${phaseLabelHe(next.phase)}" else "האינטרוול האחרון",
                 color = Color.White,
             )
             Spacer(Modifier.height(12.dp))
-            IntervalTimeline(state.snapshot.intervals, state.snapshot.currentIndex)
+            IntervalTimeline(state.snapshot.intervals, state.snapshot.currentIndex, intervalProgress)
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatChip("מרחק", formatDistanceKm(state.totalDistanceMeters))
-                StatChip("ריצה", formatKmh(state.avgRunKmh), Amber)
-                StatChip("הליכה", formatKmh(state.avgWalkKmh), Green)
+                StatChip("מרחק", formatDistanceKm(state.totalDistanceMeters), icon = "📍")
+                StatChip("מהירות", formatKmh(state.currentSpeedKmh), Cyan, "🏃")
+                StatChip("ריצה", formatKmh(state.avgRunKmh), Amber, "🔥")
+                StatChip("הליכה", formatKmh(state.avgWalkKmh), Green, "🚶")
             }
             state.encouragement?.let { Text(it, color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp)) }
             Spacer(Modifier.weight(1f))
@@ -481,10 +488,10 @@ private fun LiveWorkoutScreen(runtime: WorkoutRuntime, onFinished: (CompletedWor
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    PrimaryButton(if (state.snapshot.paused) "המשך" else "השהיה", Modifier.weight(1f)) {
+                    PhaseButton(if (state.snapshot.paused) "המשך" else "השהיה", phase, Modifier.weight(1f)) {
                         if (state.snapshot.paused) runtime.resume() else runtime.pause()
                     }
-                    PrimaryButton("דלג", Modifier.weight(1f)) { runtime.skip() }
+                    AmberButton("דלג", Modifier.weight(1f)) { runtime.skip() }
                 }
                 Spacer(Modifier.height(8.dp))
                 PrimaryButton("סיום אימון") {
@@ -500,19 +507,6 @@ private fun LiveWorkoutScreen(runtime: WorkoutRuntime, onFinished: (CompletedWor
 }
 
 @Composable
-private fun IntervalTimeline(intervals: List<com.biobeat.run.domain.IntervalSpec>, current: Int) {
-    Row(Modifier.fillMaxWidth().height(12.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        intervals.forEachIndexed { index, spec ->
-            Box(
-                Modifier.weight(spec.durationSec.coerceAtMost(600).toFloat().coerceAtLeast(1f))
-                    .height(12.dp)
-                    .background(if (index <= current) Color.White else Color.White.copy(alpha = 0.35f), RoundedCornerShape(6.dp)),
-            )
-        }
-    }
-}
-
-@Composable
 private fun SummaryScreen(
     workout: CompletedWorkout,
     newBadges: Set<String>,
@@ -522,11 +516,12 @@ private fun SummaryScreen(
     val run = SpeedStats(workout.runDistanceMeters, workout.runDurationSec)
     val walk = SpeedStats(workout.walkDistanceMeters, workout.walkDurationSec)
     val total = (workout.runDistanceMeters + workout.walkDistanceMeters).coerceAtLeast(1.0)
-    Column(Modifier.fillMaxSize().background(Ice).verticalScroll(rememberScrollState())) {
+    AthleticScreen {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         NavyHeader("סיכום אימון", workout.titleHe)
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (newBadges.isNotEmpty()) {
-                IceCard {
+                IceCard(accent = Amber) {
                     Text("🎉 כל הכבוד! הישגים חדשים", fontWeight = FontWeight.Bold, fontSize = 20.sp)
                     newBadges.mapNotNull { Badges.byId(it) }.forEach { Text("${it.emoji} ${it.titleHe}") }
                     Text("הבריאות מתחילה בנו — ממשיכים יחד.", color = Cyan)
@@ -538,8 +533,8 @@ private fun SummaryScreen(
             }
             RouteMap(workout.route, Modifier.fillMaxWidth().height(240.dp), tiles)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatChip("מרחק", formatDistanceKm(workout.totalDistanceMeters))
-                StatChip("זמן", formatDuration(workout.durationSec), Amber)
+                StatChip("מרחק", formatDistanceKm(workout.totalDistanceMeters), icon = "📍")
+                StatChip("זמן", formatDuration(workout.durationSec), Amber, "⏱️")
             }
             IceCard {
                 KeyValueRow("מהירות ריצה ממוצעת", "${formatKmh(run.kmh)} · ${formatPace(run.paceMinPerKm)}")
@@ -548,9 +543,17 @@ private fun SummaryScreen(
                 Text("ריצה מול הליכה")
                 LinearProgressIndicator(progress = { (workout.runDistanceMeters / total).toFloat() }, modifier = Modifier.fillMaxWidth().height(10.dp), color = Cyan, trackColor = Green)
             }
+            ShareWorkoutCard(
+                title = workout.titleHe,
+                distance = formatDistanceKm(workout.totalDistanceMeters),
+                duration = formatDuration(workout.durationSec),
+                runLine = "ריצה ${formatKmh(run.kmh)} · ${formatPace(run.paceMinPerKm)}",
+                walkLine = "הליכה ${formatKmh(walk.kmh)} · ${formatPace(walk.paceMinPerKm)}",
+            )
             PrimaryButton("שיתוף האימון", onClick = onShare)
             PrimaryButton("חזרה לבית", onClick = onDone)
         }
+    }
     }
 }
 
@@ -561,12 +564,13 @@ private fun HistoryScreen(workouts: List<CompletedWorkout>, onOpen: (CompletedWo
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (workouts.isEmpty()) Text("עדיין אין אימונים. האימון הראשון מחכה לכם!", color = TextMuted)
             workouts.forEach { workout ->
-                IceCard {
-                    Column(Modifier.clickable { onOpen(workout) }) {
-                        Text(workout.titleHe, fontWeight = FontWeight.Bold)
-                        Text("${formatDistanceKm(workout.totalDistanceMeters)} · ${formatDuration(workout.durationSec)}", color = TextMuted)
-                    }
-                }
+                WorkoutCard(
+                    icon = if (workout.outdoor) "📍" else "👟",
+                    title = workout.titleHe,
+                    subtitle = "${formatDistanceKm(workout.totalDistanceMeters)} · ${formatDuration(workout.durationSec)}",
+                    accent = if (workout.outdoor) Cyan else Amber,
+                    onClick = { onOpen(workout) },
+                )
             }
         }
     }
@@ -588,6 +592,8 @@ private fun SocialScreen(
                 FilterChip(sub == 1, { sub = 1 }, { Text("חברים") })
                 FilterChip(sub == 2, { sub = 2 }, { Text("פיד") })
             }
+            WeeklyKmMeter(data?.teamStats?.weeklyKm ?: 0.0, data?.teamStats?.weeklyGoalKm ?: 80.0, data?.teamStats?.weeklyWorkouts ?: 0)
+            PrimaryButton("פתח אתר ולוח מובילים") { openUrl(LEADERBOARD_URL) }
             TextButton(onClick = onRefresh) { Text("רענון מהשרת") }
             if (data == null) {
                 Text("אין חיבור כרגע. הנתונים יסונכרנו כשהשרת יהיה זמין.", color = TextMuted)
@@ -613,21 +619,16 @@ private fun LeaderboardPane(members: List<LeaderboardMember>, sort: String, onSo
         "streak" -> members.sortedByDescending { it.streak }
         else -> members.sortedByDescending { it.adherenceScore }
     }
-    ranked.take(3).forEachIndexed { index, member ->
-        val medal = listOf("🥇", "🥈", "🥉")[index]
-        IceCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(medal, fontSize = 28.sp)
-                Spacer(Modifier.width(8.dp))
-                AvatarBubble(member.avatarEmoji, member.avatarColor)
-                Spacer(Modifier.width(8.dp))
-                Column {
-                    Text(member.name, fontWeight = FontWeight.Bold)
-                    Text("${member.planWorkoutsCompleted}/13 · ${member.planAdherencePct}% · ${member.totalKm} ק\"מ", color = TextMuted)
-                }
-            }
-        }
-    }
+    AthleticPodium(
+        ranked.take(3).map { member ->
+            PodiumMember(
+                name = member.name,
+                emoji = member.avatarEmoji,
+                color = member.avatarColor,
+                detail = "${member.planAdherencePct}% · ${member.totalKm} ק\"מ",
+            )
+        },
+    )
     ranked.drop(3).forEachIndexed { index, member ->
         IceCard {
             Text("${index + 4}. ${member.avatarEmoji} ${member.name} · ${member.planAdherencePct}% תוכנית · רצף ${member.streak}")
@@ -673,7 +674,8 @@ private fun CustomWorkoutScreen(onBack: () -> Unit, onSave: (CustomWorkoutDraft,
     var repeats by remember { mutableIntStateOf(4) }
     var cooldown by remember { mutableIntStateOf(5) }
     var publish by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).background(Ice)) {
+    AthleticScreen {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         NavyHeader("אימון חדש", "כדי להמשיך גם אחרי סוף התוכנית")
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(title, { title = it }, label = { Text("שם האימון") }, modifier = Modifier.fillMaxWidth())
@@ -692,6 +694,7 @@ private fun CustomWorkoutScreen(onBack: () -> Unit, onSave: (CustomWorkoutDraft,
             TextButton(onClick = onBack) { Text("חזרה") }
         }
     }
+    }
 }
 
 @Composable
@@ -702,7 +705,8 @@ private fun MinuteSlider(label: String, value: Int, min: Int = 0, max: Int = 20,
 
 @Composable
 private fun TipsScreen(onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).background(Ice)) {
+    AthleticScreen {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         NavyHeader("טיפים לאימון", "מתוך תוכנית Walk the Talk")
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TrainingPlan.tipsHe.forEach { tip ->
@@ -710,6 +714,7 @@ private fun TipsScreen(onBack: () -> Unit) {
             }
             TextButton(onClick = onBack) { Text("חזרה") }
         }
+    }
     }
 }
 
@@ -719,17 +724,17 @@ private fun FlexiblePickerScreen(
     onBack: () -> Unit,
     onPick: (WorkoutDefinition) -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).background(Ice)) {
+    AthleticScreen {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         NavyHeader(workout.titleHe, "בהתאם להערכת המצב")
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TrainingPlan.assessmentFollowUpPresets().forEach { preset ->
-                IceCard {
-                    Text(preset.titleHe, fontWeight = FontWeight.Bold)
-                    Text(preset.subtitleHe, color = TextMuted)
+                WorkoutCard("🏃", preset.titleHe, preset.subtitleHe) {
                     PrimaryButton("בחירה") { onPick(preset) }
                 }
             }
             TextButton(onClick = onBack) { Text("חזרה") }
         }
+    }
     }
 }

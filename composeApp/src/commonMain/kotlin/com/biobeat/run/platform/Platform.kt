@@ -32,4 +32,6 @@ expect fun stopWorkoutKeepAlive()
 
 expect fun shareWorkout(title: String, text: String, imagePng: ByteArray?)
 
+expect fun openUrl(url: String)
+
 expect fun randomId(): String
