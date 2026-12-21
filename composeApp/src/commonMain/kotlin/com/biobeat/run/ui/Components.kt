@@ -1,6 +1,7 @@
 package com.biobeat.run.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,9 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
@@ -49,8 +49,10 @@ import com.biobeat.run.domain.ThemeMode
 import com.biobeat.run.domain.UserProfile
 import com.biobeat.run.domain.appLanguageSelectorLabel
 import com.biobeat.run.domain.themeModeLabel
+import com.biobeat.run.generated.resources.Res
+import com.biobeat.run.generated.resources.biobeat_app_icon
 import kotlin.math.max
-import kotlin.math.min
+import org.jetbrains.compose.resources.painterResource
 
 const val LEADERBOARD_URL = "https://biobeat-run.vercel.app/#leaderboard"
 
@@ -63,22 +65,14 @@ fun AthleticScreen(content: @Composable () -> Unit) {
 
 @Composable
 fun BiobeatLogo(modifier: Modifier = Modifier, size: Dp = 56.dp) {
-    val colors = biobeatColors()
-    Canvas(modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        drawCircle(colors.primary, radius = min(w, h) / 2f)
-        val path = Path().apply {
-            moveTo(w * 0.16f, h * 0.52f)
-            lineTo(w * 0.32f, h * 0.52f)
-            lineTo(w * 0.40f, h * 0.30f)
-            lineTo(w * 0.52f, h * 0.74f)
-            lineTo(w * 0.60f, h * 0.44f)
-            lineTo(w * 0.68f, h * 0.52f)
-            lineTo(w * 0.84f, h * 0.52f)
-        }
-        drawPath(path, colors.logoMark, style = Stroke(width = w * 0.07f, cap = StrokeCap.Round))
-    }
+    Image(
+        painter = painterResource(Res.drawable.biobeat_app_icon),
+        contentDescription = null,
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.22f)),
+        contentScale = ContentScale.Crop,
+    )
 }
 
 @Composable
