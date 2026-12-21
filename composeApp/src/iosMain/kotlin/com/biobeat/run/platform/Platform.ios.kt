@@ -18,6 +18,8 @@ import platform.CoreLocation.kCLDistanceFilterNone
 import platform.CoreLocation.kCLLocationAccuracyBest
 import platform.Foundation.NSData
 import platform.Foundation.NSDate
+import platform.Foundation.NSLocale
+import platform.Foundation.preferredLanguages
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
@@ -39,6 +41,11 @@ import platform.darwin.NSObject
 
 actual fun currentTimeMillis(): Long =
     (NSDate().timeIntervalSince1970 * 1000.0).toLong()
+
+actual fun systemLanguageCode(): String {
+    val preferred = NSLocale.preferredLanguages.firstOrNull()
+    return (preferred as? String).orEmpty()
+}
 
 @OptIn(ExperimentalForeignApi::class)
 actual class FileStore actual constructor() {
@@ -101,7 +108,7 @@ private class IosLocationDelegate(
                 lon = lon,
                 phase = phaseProvider(),
                 timestampMs = timestampMs,
-                accuracyMeters = location.horizontalAccuracy.takeIf { it >= 0.0 }?.toFloat(),
+                accuracyMeters = location.horizontalAccuracy.toFloat(),
                 speedMps = location.speed.takeIf { it >= 0.0 }?.toFloat(),
             ),
         )

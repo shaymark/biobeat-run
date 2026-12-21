@@ -1,5 +1,8 @@
 package com.biobeat.run.data
 
+import com.biobeat.run.domain.AppLocale
+import com.biobeat.run.platform.systemLanguageCode
+import com.biobeat.run.ui.appStringsFor
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.headers
@@ -63,7 +66,7 @@ class BiobeatApi(
             throw ApiException(response.status.value, parsed.error?.takeIf { it.isNotBlank() } ?: fallbackError(response.status.value))
         }
         if (parsed.token.isNullOrBlank()) {
-            throw ApiException(response.status.value, "השרת לא החזיר אסימון התחברות")
+            throw ApiException(response.status.value, apiStrings().missingServerToken)
         }
         return parsed
     }
@@ -120,16 +123,21 @@ class BiobeatApi(
                 val error = runCatching { json.decodeFromString(ApiErrorBody.serializer(), text).error }.getOrNull()
                 throw ApiException(response.status.value, error?.takeIf { msg -> msg.isNotBlank() } ?: fallbackError(response.status.value))
             }
-            throw ApiException(response.status.value, "תשובת השרת לא תקינה")
+            throw ApiException(response.status.value, apiStrings().invalidServerResponse)
         }
     }
 
-    private fun fallbackError(status: Int): String = when (status) {
-        429 -> "יותר מדי ניסיונות. נסו שוב בעוד כמה דקות."
-        503 -> "השרת אינו זמין כרגע. נסו שוב מאוחר יותר."
-        else -> "שגיאת שרת ($status)"
+    private fun fallbackError(status: Int): String {
+        val strings = apiStrings()
+        return when (status) {
+            429 -> strings.tooManyAttempts
+            503 -> strings.serverUnavailable
+            else -> strings.serverError(status)
+        }
     }
 }
+
+private fun apiStrings() = appStringsFor(AppLocale.resolved(systemLanguageCode()))
 
 fun defaultHttpClient(): HttpClient = HttpClient {
     expectSuccess = false

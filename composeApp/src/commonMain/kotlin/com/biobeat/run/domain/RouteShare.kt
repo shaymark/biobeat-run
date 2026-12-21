@@ -47,6 +47,13 @@ data class RouteShareImageSpec(
     val dark: Boolean,
     val width: Int = 1080,
     val height: Int = 1080,
+    val hebrew: Boolean = true,
+    val distanceCaption: String = "מרחק",
+    val durationCaption: String = "זמן",
+    val paceCaption: String = "קצב",
+    val speedCaption: String = "מהירות",
+    val startCaption: String = "התחלה",
+    val endCaption: String = "סיום",
 ) {
     val palette: RouteSharePalette
         get() = if (dark) DarkRouteSharePalette else LightRouteSharePalette
@@ -147,24 +154,32 @@ fun formatWorkoutShareDate(startedAtMs: Long): String {
     return "$day.$month.${local.year}"
 }
 
-fun CompletedWorkout.toRouteShareImageSpec(dark: Boolean): RouteShareImageSpec {
+fun CompletedWorkout.toRouteShareImageSpec(dark: Boolean, hebrew: Boolean = true): RouteShareImageSpec {
     val run = SpeedStats(runDistanceMeters, runDurationSec)
     val freeRun = kind == WorkoutKind.FREE_RUN
     val overallAvg = overallAverageKmh(totalDistanceMeters, durationSec)
     val overallPace = formatFreeRunPace(totalDistanceMeters, durationSec)
+    val paceUnit = if (hebrew) "דק'/ק\"מ" else "min/km"
     return RouteShareImageSpec(
         workoutId = id,
-        title = titleHe,
+        title = localizeStoredWorkoutTitle(titleHe, definitionId, hebrew),
         dateLabel = formatWorkoutShareDate(startedAtMs),
-        distanceLabel = formatDistanceKm(totalDistanceMeters),
+        distanceLabel = formatDistanceKm(totalDistanceMeters, hebrew),
         durationLabel = formatDuration(durationSec),
         paceLabel = if (freeRun) {
-            if (overallPace == "--:--") "--:--" else "$overallPace דק'/ק\"מ"
+            if (overallPace == "--:--") "--:--" else "$overallPace $paceUnit"
         } else {
-            formatPace(run.paceMinPerKm)
+            formatPace(run.paceMinPerKm, hebrew)
         },
-        speedLabel = if (freeRun) formatKmh(overallAvg) else formatKmh(run.kmh),
+        speedLabel = if (freeRun) formatKmh(overallAvg, hebrew) else formatKmh(run.kmh, hebrew),
         route = route,
         dark = dark,
+        hebrew = hebrew,
+        distanceCaption = if (hebrew) "מרחק" else "Distance",
+        durationCaption = if (hebrew) "זמן" else "Time",
+        paceCaption = if (hebrew) "קצב" else "Pace",
+        speedCaption = if (hebrew) "מהירות" else "Speed",
+        startCaption = if (hebrew) "התחלה" else "Start",
+        endCaption = if (hebrew) "סיום" else "Finish",
     )
 }

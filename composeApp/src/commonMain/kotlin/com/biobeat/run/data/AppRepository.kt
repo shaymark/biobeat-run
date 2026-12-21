@@ -1,5 +1,7 @@
 package com.biobeat.run.data
 
+import com.biobeat.run.domain.AppLanguage
+import com.biobeat.run.domain.AppLocale
 import com.biobeat.run.domain.AuthValidation
 import com.biobeat.run.domain.CompletedWorkout
 import com.biobeat.run.domain.CustomWorkoutDraft
@@ -7,8 +9,11 @@ import com.biobeat.run.domain.Gamification
 import com.biobeat.run.domain.SpeedStats
 import com.biobeat.run.domain.ThemeMode
 import com.biobeat.run.domain.UserProfile
+import com.biobeat.run.domain.containsHebrew
 import com.biobeat.run.platform.FileStore
 import com.biobeat.run.platform.randomId
+import com.biobeat.run.platform.systemLanguageCode
+import com.biobeat.run.ui.appStringsFor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
@@ -28,12 +33,14 @@ data class PersistedState(
     val deviceId: String? = null,
     val awaitingProfileSetup: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM,
 )
 
 class AppRepository(
     private val store: FileStore = FileStore(),
     private val api: BiobeatApi = BiobeatApi(),
     private val themePreferences: ThemePreferences = ThemePreferences(store),
+    private val languagePreferences: LanguagePreferences = LanguagePreferences(store),
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = false }
     private val _state = MutableStateFlow(load())
@@ -51,17 +58,47 @@ class AppRepository(
         }
         val themeFile = store.read(ThemePreferences.FILE)
         val theme = if (themeFile != null) themePreferences.load() else decoded.themeMode
-        return decoded.copy(themeMode = theme)
+        val languageFile = store.read(LanguagePreferences.FILE)
+        val language = if (languageFile != null) languagePreferences.load() else decoded.appLanguage
+        AppLocale.preference = language
+        return decoded.copy(themeMode = theme, appLanguage = language)
     }
 
     fun setThemeMode(mode: ThemeMode) {
         persist(_state.value.copy(themeMode = mode))
     }
 
+    fun setAppLanguage(language: AppLanguage) {
+        AppLocale.preference = language
+        persist(_state.value.copy(appLanguage = language))
+    }
+
     private fun persist(next: PersistedState) {
         _state.value = next
+        AppLocale.preference = next.appLanguage
         store.write(FILE, json.encodeToString(next))
         themePreferences.save(next.themeMode)
+        languagePreferences.save(next.appLanguage)
+    }
+
+    private fun uiHebrew(): Boolean = AppLocale.isHebrew(systemLanguageCode())
+
+    private fun uiStrings() = appStringsFor(AppLocale.resolved(systemLanguageCode()))
+
+    private fun localizedError(message: String?): String {
+        val strings = uiStrings()
+        val text = message?.trim().orEmpty()
+        if (text.isEmpty()) return strings.noServerConnection
+        if (!uiHebrew() && containsHebrew(text)) {
+            return when {
+                text.contains("יותר מדי") -> strings.tooManyAttempts
+                text.contains("אינו זמין") -> strings.serverUnavailable
+                text.contains("אסימון") -> strings.missingServerToken
+                text.contains("לא תקינה") -> strings.invalidServerResponse
+                else -> strings.noServerConnection
+            }
+        }
+        return text
     }
 
     fun saveProfile(profile: UserProfile) {
@@ -113,21 +150,21 @@ class AppRepository(
 
     suspend fun requestAuthCode(email: String): String? {
         val normalized = AuthValidation.normalizeEmail(email)
-        AuthValidation.emailErrorHe(normalized)?.let { return it }
+        AuthValidation.emailError(normalized, uiHebrew())?.let { return it }
         return try {
             api.requestAuthCode(normalized)
             null
         } catch (error: ApiException) {
-            error.message
+            localizedError(error.message)
         } catch (_: Exception) {
-            "אין חיבור לשרת. בדקו את הרשת ונסו שוב."
+            uiStrings().noServerConnection
         }
     }
 
     suspend fun verifyAuthCode(email: String, code: String): String? {
         val normalized = AuthValidation.normalizeEmail(email)
-        AuthValidation.emailErrorHe(normalized)?.let { return it }
-        AuthValidation.otpErrorHe(code)?.let { return it }
+        AuthValidation.emailError(normalized, uiHebrew())?.let { return it }
+        AuthValidation.otpError(code, uiHebrew())?.let { return it }
         val deviceId = ensureDeviceId()
         val existingToken = _state.value.profile?.token?.takeIf { it.isNotBlank() }
         return try {
@@ -142,9 +179,9 @@ class AppRepository(
             applyVerifiedLogin(response, deviceId, normalized)
             null
         } catch (error: ApiException) {
-            error.message
+            localizedError(error.message)
         } catch (_: Exception) {
-            "אין חיבור לשרת. בדקו את הרשת ונסו שוב."
+            uiStrings().noServerConnection
         }
     }
 
@@ -188,9 +225,10 @@ class AppRepository(
         avatarEmoji: String,
         avatarColor: String,
     ): String? {
-        val current = _state.value.profile ?: return "יש להתחבר מחדש"
-        val token = current.token?.takeIf { it.isNotBlank() } ?: return "חסר אסימון התחברות"
-        if (name.isBlank()) return "נא להזין שם"
+        val strings = uiStrings()
+        val current = _state.value.profile ?: return strings.loginAgain
+        val token = current.token?.takeIf { it.isNotBlank() } ?: return strings.missingToken
+        if (name.isBlank()) return strings.enterName
         return try {
             val response = api.updateProfile(
                 token,
@@ -217,9 +255,9 @@ class AppRepository(
             )
             null
         } catch (error: ApiException) {
-            error.message
+            localizedError(error.message)
         } catch (_: Exception) {
-            "אין חיבור לשרת. בדקו את הרשת ונסו שוב."
+            uiStrings().noServerConnection
         }
     }
 

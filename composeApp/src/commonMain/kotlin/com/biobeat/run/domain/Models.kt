@@ -35,7 +35,9 @@ data class IntervalSpec(
 data class WorkoutDefinition(
     val id: String,
     val titleHe: String,
+    val titleEn: String = "",
     val subtitleHe: String = "",
+    val subtitleEn: String = "",
     val kind: WorkoutKind = WorkoutKind.PLAN,
     val week: Int? = null,
     val day: Int? = null,
@@ -51,6 +53,7 @@ data class WorkoutDefinition(
     val isAssessment: Boolean = false,
     val isFlexible: Boolean = false,
     val notesHe: String = "",
+    val notesEn: String = "",
     val includeWarmupCooldown: Boolean = true,
 ) {
     fun buildIntervals(withWarmupCooldown: Boolean = includeWarmupCooldown): List<IntervalSpec> {
@@ -157,6 +160,8 @@ fun CustomWorkoutDraft.toDefinition(): WorkoutDefinition {
         id = id,
         titleHe = title,
         subtitleHe = "אימון מותאם אישית",
+        subtitleEn = "Custom workout",
+        titleEn = title,
         kind = WorkoutKind.CUSTOM,
         runMin = runMin,
         walkMin = walkMin,
@@ -198,24 +203,27 @@ fun formatFreeRunPace(distanceMeters: Double, elapsedSec: Int): String {
     return "$min:${sec.toString().padStart(2, '0')}"
 }
 
-fun formatPace(paceMinPerKm: Double): String {
+fun formatPace(paceMinPerKm: Double, hebrew: Boolean = true): String {
     if (paceMinPerKm <= 0.0 || paceMinPerKm.isNaN() || paceMinPerKm.isInfinite()) return "—"
     val totalSec = (paceMinPerKm * 60).toInt()
     val min = totalSec / 60
     val sec = totalSec % 60
-    return "$min:${sec.toString().padStart(2, '0')} דק'/ק\"מ"
+    val unit = if (hebrew) "דק'/ק\"מ" else "min/km"
+    return "$min:${sec.toString().padStart(2, '0')} $unit"
 }
 
-fun formatKmh(kmh: Double): String {
+fun formatKmh(kmh: Double, hebrew: Boolean = true): String {
     if (kmh <= 0.0 || kmh.isNaN()) return "—"
     val rounded = (kmh * 10).toInt() / 10.0
-    return "$rounded קמ\"ש"
+    val unit = if (hebrew) "קמ\"ש" else "km/h"
+    return "$rounded $unit"
 }
 
-fun formatDistanceKm(meters: Double): String {
+fun formatDistanceKm(meters: Double, hebrew: Boolean = true): String {
     val km = meters / 1000.0
     val rounded = (km * 100).toInt() / 100.0
-    return "$rounded ק\"מ"
+    val unit = if (hebrew) "ק\"מ" else "km"
+    return "$rounded $unit"
 }
 
 fun formatDuration(totalSec: Int): String {
@@ -230,10 +238,12 @@ fun formatDuration(totalSec: Int): String {
     }
 }
 
-fun phaseLabelHe(phase: IntervalPhase): String = when (phase) {
-    IntervalPhase.WARMUP -> "חימום"
-    IntervalPhase.RUN -> "ריצה קלה"
-    IntervalPhase.WALK -> "הליכה"
-    IntervalPhase.COOLDOWN -> "שחרור"
-    IntervalPhase.FREE_RUN -> "ריצה חופשית"
+fun phaseLabelHe(phase: IntervalPhase): String = phaseLabel(phase, hebrew = true)
+
+fun phaseLabel(phase: IntervalPhase, hebrew: Boolean): String = when (phase) {
+    IntervalPhase.WARMUP -> if (hebrew) "חימום" else "Warm-up"
+    IntervalPhase.RUN -> if (hebrew) "ריצה קלה" else "Easy run"
+    IntervalPhase.WALK -> if (hebrew) "הליכה" else "Walk"
+    IntervalPhase.COOLDOWN -> if (hebrew) "שחרור" else "Cool-down"
+    IntervalPhase.FREE_RUN -> if (hebrew) "ריצה חופשית" else "Free run"
 }

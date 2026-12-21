@@ -27,6 +27,8 @@ import java.util.UUID
 
 actual fun currentTimeMillis(): Long = System.currentTimeMillis()
 
+actual fun systemLanguageCode(): String = Locale.getDefault().language
+
 actual class FileStore actual constructor() {
     private val dir = BiobeatApp.instance.filesDir
 
@@ -99,7 +101,7 @@ actual class LocationTracker actual constructor() {
                         lon = location.longitude,
                         phase = phaseProvider(),
                         timestampMs = location.time.takeIf { it > 0 } ?: System.currentTimeMillis(),
-                        accuracyMeters = if (location.hasAccuracy()) location.accuracy else null,
+                        accuracyMeters = if (location.hasAccuracy()) location.accuracy else 0f,
                         speedMps = if (location.hasSpeed()) location.speed else null,
                     ),
                 )
@@ -111,10 +113,13 @@ actual class LocationTracker actual constructor() {
             override fun onProviderDisabled(provider: String) = Unit
         }
         this.listener = androidListener
-        val provider = when {
-            manager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
-            manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-            else -> LocationManager.GPS_PROVIDER
+        val gpsEnabled = manager.isProviderEnabled(LocationManager.GPS_PROVIDER)
+        val provider = if (gpsEnabled) {
+            LocationManager.GPS_PROVIDER
+        } else if (manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+            LocationManager.NETWORK_PROVIDER
+        } else {
+            LocationManager.GPS_PROVIDER
         }
         runCatching {
             manager.requestLocationUpdates(provider, 1000L, 0f, androidListener)

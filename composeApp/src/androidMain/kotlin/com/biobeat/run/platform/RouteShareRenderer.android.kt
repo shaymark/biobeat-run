@@ -23,8 +23,10 @@ actual fun renderRouteSharePng(spec: RouteShareImageSpec): ByteArray? {
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
-        val titlePaint = textPaint(palette.text, 52f, bold = true, align = Paint.Align.RIGHT)
-        val mutedPaint = textPaint(palette.muted, 32f, bold = false, align = Paint.Align.RIGHT)
+        val titleAlign = if (spec.hebrew) Paint.Align.RIGHT else Paint.Align.LEFT
+        val titleX = if (spec.hebrew) width - 72f else 72f
+        val titlePaint = textPaint(palette.text, 52f, bold = true, align = titleAlign)
+        val mutedPaint = textPaint(palette.muted, 32f, bold = false, align = titleAlign)
         val brandPaint = textPaint(palette.route, 28f, bold = true, align = Paint.Align.LEFT)
         val statValuePaint = textPaint(palette.text, 40f, bold = true, align = Paint.Align.CENTER)
         val statLabelPaint = textPaint(palette.muted, 26f, bold = false, align = Paint.Align.CENTER)
@@ -40,8 +42,8 @@ actual fun renderRouteSharePng(spec: RouteShareImageSpec): ByteArray? {
         canvas.drawRoundRect(card, 36f, 36f, stroke)
 
         canvas.drawText("BIOBEAT RUN  ·  WALK THE TALK", 72f, 110f, brandPaint)
-        canvas.drawText(spec.title, width - 72f, 178f, titlePaint)
-        canvas.drawText(spec.dateLabel, width - 72f, 226f, mutedPaint)
+        canvas.drawText(spec.title, titleX, 178f, titlePaint)
+        canvas.drawText(spec.dateLabel, titleX, 226f, mutedPaint)
 
         val mapRect = RectF(72f, 258f, width - 72f, 760f)
         fill.color = palette.map.toInt()
@@ -94,10 +96,10 @@ actual fun renderRouteSharePng(spec: RouteShareImageSpec): ByteArray? {
 
         val statsTop = 820f
         val columns = listOf(
-            "מרחק" to spec.distanceLabel,
-            "זמן" to spec.durationLabel,
-            "קצב" to spec.paceLabel,
-            "מהירות" to spec.speedLabel,
+            spec.distanceCaption to spec.distanceLabel,
+            spec.durationCaption to spec.durationLabel,
+            spec.paceCaption to spec.paceLabel,
+            spec.speedCaption to spec.speedLabel,
         )
         val colWidth = (width - 144f) / columns.size
         columns.forEachIndexed { index, (label, value) ->
@@ -105,8 +107,13 @@ actual fun renderRouteSharePng(spec: RouteShareImageSpec): ByteArray? {
             canvas.drawText(value, cx, statsTop, statValuePaint)
             canvas.drawText(label, cx, statsTop + 42f, statLabelPaint)
         }
-        canvas.drawText("התחלה", width - 72f, 980f, textPaint(palette.start, 28f, bold = true, align = Paint.Align.RIGHT))
-        canvas.drawText("סיום", width - 200f, 980f, textPaint(palette.end, 28f, bold = true, align = Paint.Align.RIGHT))
+        if (spec.hebrew) {
+            canvas.drawText(spec.startCaption, width - 72f, 980f, textPaint(palette.start, 28f, bold = true, align = Paint.Align.RIGHT))
+            canvas.drawText(spec.endCaption, width - 200f, 980f, textPaint(palette.end, 28f, bold = true, align = Paint.Align.RIGHT))
+        } else {
+            canvas.drawText(spec.startCaption, width - 220f, 980f, textPaint(palette.start, 28f, bold = true, align = Paint.Align.LEFT))
+            canvas.drawText(spec.endCaption, width - 120f, 980f, textPaint(palette.end, 28f, bold = true, align = Paint.Align.LEFT))
+        }
         canvas.drawText("Walk the Talk", 72f, 980f, brandPaint)
 
         val output = ByteArrayOutputStream()

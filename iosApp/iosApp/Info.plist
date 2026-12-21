@@ -17,17 +17,17 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.5.0</string>
+	<string>1.6.0</string>
 	<key>CFBundleVersion</key>
-	<string>6</string>
+	<string>7</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Biobeat Run משתמשת במיקום כדי לצייר את מסלול האימון ולחשב מרחק ומהירות.</string>
+	<string>Biobeat Run uses location to draw the workout route and calculate distance and speed.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Biobeat Run ממשיכה לעקוב אחרי המסלול גם כשהמסך נעול במהלך אימון.</string>
+	<string>Biobeat Run keeps tracking the route even when the screen is locked during a workout.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

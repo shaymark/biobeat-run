@@ -26,6 +26,13 @@ data class IntervalSnapshot(
             val total = spec.totalSets ?: return null
             return "סט $set מתוך $total"
         }
+
+    fun setLabel(hebrew: Boolean): String? {
+        val spec = current ?: return null
+        val set = spec.setIndex ?: return null
+        val total = spec.totalSets ?: return null
+        return if (hebrew) "סט $set מתוך $total" else "Set $set of $total"
+    }
 }
 
 class IntervalEngine(

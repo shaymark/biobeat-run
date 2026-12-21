@@ -39,12 +39,16 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.drawscope.clipRect
+import com.biobeat.run.domain.AppLanguage
 import com.biobeat.run.domain.IntervalPhase
 import com.biobeat.run.domain.IntervalSpec
 import com.biobeat.run.domain.RoutePoint
 import com.biobeat.run.domain.ThemeMode
 import com.biobeat.run.domain.UserProfile
-import com.biobeat.run.domain.themeModeLabelHe
+import com.biobeat.run.domain.appLanguageSelectorLabel
+import com.biobeat.run.domain.themeModeLabel
 import kotlin.math.max
 import kotlin.math.min
 
@@ -223,8 +227,10 @@ fun ThemeModeSelector(
     onSelect: (ThemeMode) -> Unit,
 ) {
     val colors = biobeatColors()
+    val strings = appStrings()
+    val language = resolvedLanguage()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("מראה האפליקציה", fontWeight = FontWeight.Bold, color = colors.onBackground)
+        Text(strings.appearance, fontWeight = FontWeight.Bold, color = colors.onBackground)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             ThemeMode.entries.forEach { mode ->
                 val active = selected == mode
@@ -239,7 +245,43 @@ fun ThemeModeSelector(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        themeModeLabelHe(mode),
+                        themeModeLabel(mode, language),
+                        color = if (active) colors.onPrimary else colors.onBackground,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LanguageSelector(
+    selected: AppLanguage,
+    onSelect: (AppLanguage) -> Unit,
+) {
+    val colors = biobeatColors()
+    val strings = appStrings()
+    val language = resolvedLanguage()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(strings.language, fontWeight = FontWeight.Bold, color = colors.onBackground)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            AppLanguage.entries.forEach { mode ->
+                val active = selected == mode
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (active) colors.primary else colors.elevated)
+                        .border(1.dp, if (active) colors.primary else colors.border, RoundedCornerShape(12.dp))
+                        .clickable { onSelect(mode) }
+                        .padding(horizontal = 8.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        appLanguageSelectorLabel(mode, language),
                         color = if (active) colors.onPrimary else colors.onBackground,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
@@ -305,7 +347,7 @@ fun ProfileChip(profile: UserProfile, onClick: () -> Unit) {
     ) {
         AvatarBubble(profile.avatarEmoji, profile.avatarColor, size = 32.dp)
         Spacer(Modifier.width(8.dp))
-        Text("פרופיל", color = colors.onHeader, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        Text(appStrings().profile, color = colors.onHeader, fontWeight = FontWeight.Bold, fontSize = 13.sp)
     }
 }
 
@@ -320,9 +362,9 @@ fun BackBarButton(onBack: () -> Unit) {
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("‹", color = colors.onHeader, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+        Text(appStrings().backChevron, color = colors.onHeader, fontWeight = FontWeight.Bold, fontSize = 22.sp)
         Spacer(Modifier.width(8.dp))
-        Text("חזור", color = colors.onHeader, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text(appStrings().back, color = colors.onHeader, fontWeight = FontWeight.Bold, fontSize = 16.sp)
     }
 }
 
@@ -330,11 +372,12 @@ fun BackBarButton(onBack: () -> Unit) {
 fun MarathonHeroCard(days: Int, slogan: String) {
     val colors = biobeatColors()
     IceCard {
-        Text("מרתון תל אביב 2027", color = colors.onBackground, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        val strings = appStrings()
+        Text(strings.marathonTitle, color = colors.onBackground, fontWeight = FontWeight.Bold, fontSize = 18.sp)
         Spacer(Modifier.height(4.dp))
-        Text("5 ק\"מ · Walk the Talk", color = TextMuted, fontSize = 14.sp)
+        Text(strings.raceSubtitle, color = TextMuted, fontSize = 14.sp)
         Spacer(Modifier.height(10.dp))
-        Text("$days ימים לקו הסיום", color = Cyan, fontWeight = FontWeight.Bold, fontSize = 26.sp)
+        Text(strings.daysToFinish(days), color = Cyan, fontWeight = FontWeight.Bold, fontSize = 26.sp)
         Spacer(Modifier.height(4.dp))
         Text(slogan, color = colors.onBackground, fontWeight = FontWeight.Bold)
     }
@@ -350,7 +393,7 @@ fun LiveTimer(remainingLabel: String, phase: IntervalPhase) {
                 .background(phaseColor(phase))
                 .padding(horizontal = 14.dp, vertical = 6.dp),
         ) {
-            Text(phaseLabel(phase), color = colors.onPrimary, fontWeight = FontWeight.Bold)
+            Text(appStrings().phaseLabel(phase), color = colors.onPrimary, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(12.dp))
         Text(
@@ -369,14 +412,6 @@ fun LiveTimer(remainingLabel: String, phase: IntervalPhase) {
             ),
         )
     }
-}
-
-private fun phaseLabel(phase: IntervalPhase): String = when (phase) {
-    IntervalPhase.WARMUP -> "חימום"
-    IntervalPhase.RUN -> "ריצה קלה"
-    IntervalPhase.WALK -> "הליכה"
-    IntervalPhase.COOLDOWN -> "שחרור"
-    IntervalPhase.FREE_RUN -> "ריצה חופשית"
 }
 
 @Composable
@@ -431,18 +466,19 @@ fun MetricGrid(
     avgSpeed: String = "0.0",
     avgPace: String = "--:--",
 ) {
+    val strings = appStrings()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MetricCard("מרחק (ק\"מ)", distance, Modifier.weight(1f))
-            MetricCard("מהירות נוכחית (קמ\"ש)", currentSpeed, Modifier.weight(1f))
+            MetricCard(strings.distanceKm, distance, Modifier.weight(1f))
+            MetricCard(strings.currentSpeedKmh, currentSpeed, Modifier.weight(1f))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (freeRun) {
-                MetricCard("מהירות ממוצעת (קמ\"ש)", avgSpeed, Modifier.weight(1f))
-                MetricCard("קצב ממוצע (דק'/ק\"מ)", avgPace, Modifier.weight(1f))
+                MetricCard(strings.avgSpeedKmh, avgSpeed, Modifier.weight(1f))
+                MetricCard(strings.avgPaceMinKm, avgPace, Modifier.weight(1f))
             } else {
-                MetricCard("ממוצע ריצה (קמ\"ש)", avgRun, Modifier.weight(1f))
-                MetricCard("ממוצע הליכה (קמ\"ש)", avgWalk, Modifier.weight(1f))
+                MetricCard(strings.avgRunKmh, avgRun, Modifier.weight(1f))
+                MetricCard(strings.avgWalkKmh, avgWalk, Modifier.weight(1f))
             }
         }
     }
@@ -465,6 +501,38 @@ private fun MetricCard(label: String, value: String, modifier: Modifier) {
     }
 }
 
+internal const val ROUTE_MAP_TILE_Z = 0f
+internal const val ROUTE_MAP_OVERLAY_Z = 1f
+
+private data class RouteMapProjection(
+    val minLat: Double,
+    val minLon: Double,
+    val latSpan: Double,
+    val lonSpan: Double,
+    val pad: Float = 28f,
+) {
+    fun project(lat: Double, lon: Double, width: Float, height: Float): Offset {
+        val x = pad + ((lon - minLon) / lonSpan).toFloat() * (width - pad * 2)
+        val y = pad + (1f - ((lat - minLat) / latSpan).toFloat()) * (height - pad * 2)
+        return Offset(x, y)
+    }
+}
+
+private fun routeMapProjection(route: List<RoutePoint>, tiles: List<OsmTile>): RouteMapProjection {
+    val lats = route.map { it.lat } + tiles.flatMap { listOf(it.north, it.south) }
+    val lons = route.map { it.lon } + tiles.flatMap { listOf(it.west, it.east) }
+    val minLat = lats.min()
+    val maxLat = lats.max()
+    val minLon = lons.min()
+    val maxLon = lons.max()
+    return RouteMapProjection(
+        minLat = minLat,
+        minLon = minLon,
+        latSpan = max(0.0003, maxLat - minLat),
+        lonSpan = max(0.0003, maxLon - minLon),
+    )
+}
+
 @Composable
 fun RouteMap(
     route: List<RoutePoint>,
@@ -472,52 +540,55 @@ fun RouteMap(
     tiles: List<OsmTile> = emptyList(),
 ) {
     val colors = biobeatColors()
-    Canvas(modifier.background(colors.mapPlaceholder, RoundedCornerShape(16.dp))) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.mapPlaceholder),
+    ) {
         if (route.isEmpty()) {
-            drawCircle(colors.primary.copy(alpha = 0.3f), radius = size.minDimension / 6f, center = center)
-            return@Canvas
-        }
-        val lats = route.map { it.lat } + tiles.flatMap { listOf(it.north, it.south) }
-        val lons = route.map { it.lon } + tiles.flatMap { listOf(it.west, it.east) }
-        val minLat = lats.min()
-        val maxLat = lats.max()
-        val minLon = lons.min()
-        val maxLon = lons.max()
-        val pad = 28f
-        val latSpan = max(0.0003, maxLat - minLat)
-        val lonSpan = max(0.0003, maxLon - minLon)
-        fun project(lat: Double, lon: Double): Offset {
-            val x = pad + ((lon - minLon) / lonSpan).toFloat() * (size.width - pad * 2)
-            val y = pad + (1f - ((lat - minLat) / latSpan).toFloat()) * (size.height - pad * 2)
-            return Offset(x, y)
-        }
-        tiles.forEach { tile ->
-            val topLeft = project(tile.north, tile.west)
-            val bottomRight = project(tile.south, tile.east)
-            drawImage(
-                image = tile.bitmap,
-                dstOffset = IntOffset(topLeft.x.toInt(), topLeft.y.toInt()),
-                dstSize = IntSize(
-                    (bottomRight.x - topLeft.x).toInt().coerceAtLeast(1),
-                    (bottomRight.y - topLeft.y).toInt().coerceAtLeast(1),
-                ),
-            )
-        }
-        for (i in 1 until route.size) {
-            val a = project(route[i - 1].lat, route[i - 1].lon)
-            val b = project(route[i].lat, route[i].lon)
-            val color = when (route[i].phase) {
-                IntervalPhase.RUN, IntervalPhase.FREE_RUN -> colors.walk
-                else -> colors.run
+            Canvas(Modifier.fillMaxSize().zIndex(ROUTE_MAP_OVERLAY_Z)) {
+                drawCircle(colors.primary.copy(alpha = 0.3f), radius = size.minDimension / 6f, center = center)
             }
-            drawLine(color, a, b, strokeWidth = 8f, cap = StrokeCap.Round)
+            return@Box
         }
-        val start = project(route.first().lat, route.first().lon)
-        val end = project(route.last().lat, route.last().lon)
-        drawCircle(colors.run, radius = 12f, center = start)
-        drawCircle(colors.onBackground, radius = 12f, center = end)
-        drawCircle(colors.logoMark, radius = 5f, center = start)
-        drawCircle(colors.walk, radius = 5f, center = end)
+        val projection = routeMapProjection(route, tiles)
+        Canvas(Modifier.fillMaxSize().zIndex(ROUTE_MAP_TILE_Z)) {
+            clipRect {
+                tiles.forEach { tile ->
+                    val topLeft = projection.project(tile.north, tile.west, size.width, size.height)
+                    val bottomRight = projection.project(tile.south, tile.east, size.width, size.height)
+                    drawImage(
+                        image = tile.bitmap,
+                        dstOffset = IntOffset(topLeft.x.toInt(), topLeft.y.toInt()),
+                        dstSize = IntSize(
+                            (bottomRight.x - topLeft.x).toInt().coerceAtLeast(1),
+                            (bottomRight.y - topLeft.y).toInt().coerceAtLeast(1),
+                        ),
+                    )
+                }
+            }
+        }
+        Canvas(Modifier.fillMaxSize().zIndex(ROUTE_MAP_OVERLAY_Z)) {
+            val halo = if (colors.isDark) Color.Black.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.92f)
+            for (i in 1 until route.size) {
+                val a = projection.project(route[i - 1].lat, route[i - 1].lon, size.width, size.height)
+                val b = projection.project(route[i].lat, route[i].lon, size.width, size.height)
+                val color = when (route[i].phase) {
+                    IntervalPhase.RUN, IntervalPhase.FREE_RUN -> colors.walk
+                    else -> colors.run
+                }
+                drawLine(halo, a, b, strokeWidth = 14f, cap = StrokeCap.Round)
+                drawLine(color, a, b, strokeWidth = 8f, cap = StrokeCap.Round)
+            }
+            val start = projection.project(route.first().lat, route.first().lon, size.width, size.height)
+            val end = projection.project(route.last().lat, route.last().lon, size.width, size.height)
+            drawCircle(halo, radius = 15f, center = start)
+            drawCircle(halo, radius = 15f, center = end)
+            drawCircle(colors.run, radius = 12f, center = start)
+            drawCircle(colors.onBackground, radius = 12f, center = end)
+            drawCircle(colors.logoMark, radius = 5f, center = start)
+            drawCircle(colors.walk, radius = 5f, center = end)
+        }
     }
 }
 
@@ -574,11 +645,12 @@ fun KeyValueRow(label: String, value: String) {
 @Composable
 fun WeeklyKmMeter(km: Double, goal: Double, workouts: Int) {
     val colors = biobeatColors()
+    val strings = appStrings()
     val progress = if (goal <= 0.0) 0f else (km / goal).toFloat().coerceIn(0f, 1f)
     IceCard {
-        Text("אתגר שבועי של צוות ביוביט", fontWeight = FontWeight.Bold, color = colors.onBackground)
+        Text(strings.weeklyChallenge, fontWeight = FontWeight.Bold, color = colors.onBackground)
         Spacer(Modifier.height(6.dp))
-        Text("${formatMeter(km)} / ${formatMeter(goal)} ק\"מ · $workouts אימונים השבוע", color = TextMuted)
+        Text(strings.weeklyMeterLine(formatMeter(km), formatMeter(goal), workouts), color = TextMuted)
         Spacer(Modifier.height(10.dp))
         Box(
             Modifier
@@ -634,7 +706,8 @@ fun AthleticPodium(top: List<PodiumMember>) {
 
 @Composable
 fun AthleticBottomBar(selected: Int, onSelect: (Int) -> Unit) {
-    val items = listOf("בית", "תוכנית", "היסטוריה", "צוות")
+    val strings = appStrings()
+    val items = listOf(strings.tabHome, strings.tabPlan, strings.tabHistory, strings.tabTeam)
     Row(
         Modifier
             .fillMaxWidth()
@@ -669,6 +742,7 @@ fun ShareWorkoutCard(
     walkLine: String? = null,
 ) {
     val colors = biobeatColors()
+    val strings = appStrings()
     Column(
         Modifier
             .fillMaxWidth()
@@ -678,15 +752,15 @@ fun ShareWorkoutCard(
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("BIOBEAT RUN  ·  WALK THE TALK", color = colors.onShareCard, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Text(strings.shareBrandLine, color = colors.onShareCard, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         Text(title, color = colors.onShareCard, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-        Text("מרחק $distance  ·  זמן $duration", color = colors.onShareCard, fontWeight = FontWeight.Bold)
+        Text(strings.shareDistanceDuration(distance, duration), color = colors.onShareCard, fontWeight = FontWeight.Bold)
         Text(runLine, color = colors.onShareCard)
         if (!walkLine.isNullOrBlank()) {
             Text(walkLine, color = colors.onShareCard)
         }
         Spacer(Modifier.height(6.dp))
-        Text("הצטרפו ללוח המובילים ולהורדת האפליקציה:", color = colors.onShareCard, fontSize = 13.sp)
+        Text(strings.joinLeaderboard, color = colors.onShareCard, fontSize = 13.sp)
         Text(LEADERBOARD_URL, color = colors.onShareCard, fontWeight = FontWeight.Bold, fontSize = 13.sp)
     }
 }

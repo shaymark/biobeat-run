@@ -19,10 +19,20 @@ object AuthValidation {
         return local.all { it.isLetterOrDigit() || it in "._%+-" }
     }
 
-    fun emailErrorHe(raw: String): String? {
+    fun emailErrorHe(raw: String): String? = emailError(raw, hebrew = true)
+
+    fun emailError(raw: String, hebrew: Boolean): String? {
         val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return "נא להזין כתובת אימייל"
-        if (!isCorporateEmail(trimmed)) return "הכניסה מותרת רק עם כתובת תקינה שמסתיימת ב-@bio-beat.com"
+        if (trimmed.isEmpty()) {
+            return if (hebrew) "נא להזין כתובת אימייל" else "Please enter an email address"
+        }
+        if (!isCorporateEmail(trimmed)) {
+            return if (hebrew) {
+                "הכניסה מותרת רק עם כתובת תקינה שמסתיימת ב-@bio-beat.com"
+            } else {
+                "Access is allowed only with a valid address ending in @bio-beat.com"
+            }
+        }
         return null
     }
 
@@ -33,6 +43,14 @@ object AuthValidation {
         return code.length == OTP_LENGTH && code.all { it.isDigit() }
     }
 
-    fun otpErrorHe(raw: String): String? =
-        if (isOtpCode(raw)) null else "נא להזין קוד אימות בן 6 ספרות"
+    fun otpErrorHe(raw: String): String? = otpError(raw, hebrew = true)
+
+    fun otpError(raw: String, hebrew: Boolean): String? =
+        if (isOtpCode(raw)) {
+            null
+        } else if (hebrew) {
+            "נא להזין קוד אימות בן 6 ספרות"
+        } else {
+            "Please enter the 6-digit verification code"
+        }
 }
