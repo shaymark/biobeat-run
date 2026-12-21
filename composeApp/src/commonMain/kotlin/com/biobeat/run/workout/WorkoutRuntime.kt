@@ -106,7 +106,7 @@ class WorkoutRuntime(
                         break
                     }
                     publish(null)
-                    updateWorkoutKeepAlive("${phaseLabelHe(after.phase)} · ${formatDuration(after.remainingSec)}")
+                    updateWorkoutKeepAlive("${phaseLabelHe(after.phase)} · ${after.displayTimerLabel}")
                 } else if (eng.snapshot().paused) {
                     publish(_state.value?.encouragement)
                 }

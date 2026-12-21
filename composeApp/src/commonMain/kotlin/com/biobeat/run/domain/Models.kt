@@ -20,12 +20,16 @@ enum class WorkoutKind {
 }
 
 @Serializable
+const val OPEN_ENDED_DURATION_SEC = 12 * 3600
+
 data class IntervalSpec(
     val phase: IntervalPhase,
     val durationSec: Int,
     val setIndex: Int? = null,
     val totalSets: Int? = null,
-)
+) {
+    fun isOpenEnded(): Boolean = phase == IntervalPhase.FREE_RUN || durationSec >= OPEN_ENDED_DURATION_SEC
+}
 
 @Serializable
 data class WorkoutDefinition(

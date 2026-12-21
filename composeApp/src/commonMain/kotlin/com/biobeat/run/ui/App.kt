@@ -372,7 +372,13 @@ private fun HomeScreen(
     val next = TrainingPlan.workouts.firstOrNull { it.id !in completed } ?: TrainingPlan.workouts.last()
     val team = social?.teamStats
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).background(Ice)) {
-        NavyHeader("שלום ${profile.name}", TrainingPlan.PROGRAM_SUBTITLE, profile = profile, onProfile = onEditProfile)
+        NavyHeader(
+            "שלום ${profile.name}",
+            TrainingPlan.PROGRAM_SUBTITLE,
+            profile = profile,
+            onProfile = onEditProfile,
+            applyStatusBarInset = false,
+        )
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             MarathonHeroCard(days, TrainingPlan.SLOGAN)
             WorkoutCard(
@@ -407,7 +413,13 @@ private fun PlanScreen(
     onEditProfile: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).background(Ice)) {
-        NavyHeader("תוכנית אימונים", TrainingPlan.PROGRAM_TITLE, profile = profile, onProfile = onEditProfile)
+        NavyHeader(
+            "תוכנית אימונים",
+            TrainingPlan.PROGRAM_TITLE,
+            profile = profile,
+            onProfile = onEditProfile,
+            applyStatusBarInset = false,
+        )
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("שלושה אימונים בשבוע · חימום ושחרור 5 דק'", color = TextMuted)
             TrainingPlan.weeks.forEach { week ->
@@ -514,7 +526,8 @@ private fun LiveWorkoutScreen(
     var confirmDistance by remember { mutableStateOf("") }
     var askDistance by remember { mutableStateOf(false) }
     val currentSpec = state.snapshot.current
-    val intervalProgress = if (currentSpec == null || currentSpec.durationSec <= 0) 1f
+    val openEnded = state.snapshot.isOpenEnded || state.definition.kind == WorkoutKind.FREE_RUN
+    val intervalProgress = if (currentSpec == null || currentSpec.durationSec <= 0 || openEnded) 1f
     else 1f - (state.snapshot.remainingSec.toFloat() / currentSpec.durationSec.toFloat())
     AthleticScreen {
         Column(Modifier.fillMaxSize()) {
@@ -525,15 +538,19 @@ private fun LiveWorkoutScreen(
             ) {
                 state.snapshot.setLabel?.let { Text(it, color = TextMuted) }
                 Spacer(Modifier.height(8.dp))
-                LiveTimer(formatDuration(state.snapshot.remainingSec), phase)
-                val next = state.snapshot.next
+                LiveTimer(state.snapshot.displayTimerLabel, phase)
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    if (next != null) "הבא: ${next.durationSec / 60} דק' ${phaseLabelHe(next.phase)}" else "האינטרוול האחרון",
-                    color = TextMuted,
-                )
-                Spacer(Modifier.height(14.dp))
-                IntervalTimeline(state.snapshot.intervals, state.snapshot.currentIndex, intervalProgress)
+                if (openEnded) {
+                    Text("זמן ריצה", color = TextMuted)
+                } else {
+                    val next = state.snapshot.next
+                    Text(
+                        if (next != null) "הבא: ${next.durationSec / 60} דק' ${phaseLabelHe(next.phase)}" else "האינטרוול האחרון",
+                        color = TextMuted,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    IntervalTimeline(state.snapshot.intervals, state.snapshot.currentIndex, intervalProgress)
+                }
                 Spacer(Modifier.height(16.dp))
                 MetricGrid(
                     distance = metricKm(state.totalDistanceMeters),
@@ -560,7 +577,9 @@ private fun LiveWorkoutScreen(
                         } else {
                             SlateButton("השהיה", Modifier.weight(1f)) { runtime.pause() }
                         }
-                        SecondaryButton("דלג", Modifier.weight(1f)) { runtime.skip() }
+                        if (!openEnded) {
+                            SecondaryButton("דלג", Modifier.weight(1f)) { runtime.skip() }
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
                     StopButton("סיום אימון") {
@@ -640,7 +659,13 @@ private fun HistoryScreen(
     onEditProfile: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).background(Ice)) {
-        NavyHeader("היסטוריית אימונים", "${workouts.size} אימונים שמורים", profile = profile, onProfile = onEditProfile)
+        NavyHeader(
+            "היסטוריית אימונים",
+            "${workouts.size} אימונים שמורים",
+            profile = profile,
+            onProfile = onEditProfile,
+            applyStatusBarInset = false,
+        )
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (workouts.isEmpty()) Text("עדיין אין אימונים. האימון הראשון מחכה לכם!", color = TextMuted)
             workouts.forEach { workout ->
@@ -666,7 +691,13 @@ private fun SocialScreen(
     var sub by remember { mutableIntStateOf(0) }
     var sort by remember { mutableStateOf("plan") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).background(Ice)) {
-        NavyHeader("הצוות של ביוביט", "Walk the Talk", profile = profile, onProfile = onEditProfile)
+        NavyHeader(
+            "הצוות של ביוביט",
+            "Walk the Talk",
+            profile = profile,
+            onProfile = onEditProfile,
+            applyStatusBarInset = false,
+        )
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(sub == 0, { sub = 0 }, { Text("דירוג") })

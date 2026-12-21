@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +30,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -195,11 +199,13 @@ fun NavyHeader(
     onBack: (() -> Unit)? = null,
     profile: UserProfile? = null,
     onProfile: (() -> Unit)? = null,
+    applyStatusBarInset: Boolean = true,
 ) {
     Column(
         Modifier
             .fillMaxWidth()
             .background(NavyDeep)
+            .then(if (applyStatusBarInset) Modifier.statusBarsPadding() else Modifier)
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
         if (onBack != null) {
@@ -281,7 +287,21 @@ fun LiveTimer(remainingLabel: String, phase: IntervalPhase) {
             Text(phaseLabel(phase), color = Color.White, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(12.dp))
-        Text(remainingLabel, color = NavyDeep, fontSize = 56.sp, fontWeight = FontWeight.Bold)
+        Text(
+            remainingLabel,
+            color = NavyDeep,
+            fontSize = 56.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.Center,
+            style = TextStyle(
+                textDirection = TextDirection.Ltr,
+                textAlign = TextAlign.Center,
+                fontSize = 56.sp,
+                fontWeight = FontWeight.Bold,
+            ),
+        )
     }
 }
 

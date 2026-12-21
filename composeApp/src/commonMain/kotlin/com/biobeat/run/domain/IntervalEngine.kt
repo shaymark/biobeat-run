@@ -13,6 +13,12 @@ data class IntervalSnapshot(
     val current: IntervalSpec? get() = intervals.getOrNull(currentIndex)
     val next: IntervalSpec? get() = intervals.getOrNull(currentIndex + 1)
     val phase: IntervalPhase get() = current?.phase ?: IntervalPhase.COOLDOWN
+    val isOpenEnded: Boolean
+        get() = current?.isOpenEnded() == true || phase == IntervalPhase.FREE_RUN
+    val displayTimerSec: Int
+        get() = if (isOpenEnded) totalElapsedSec else remainingSec
+    val displayTimerLabel: String
+        get() = formatDuration(displayTimerSec)
     val setLabel: String?
         get() {
             val spec = current ?: return null
