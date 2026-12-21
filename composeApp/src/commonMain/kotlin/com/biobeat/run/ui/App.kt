@@ -79,6 +79,7 @@ import com.biobeat.run.platform.randomId
 import com.biobeat.run.platform.renderRouteSharePng
 import com.biobeat.run.platform.shareWorkout
 import com.biobeat.run.platform.systemLanguageCode
+import com.biobeat.run.workout.AppWorkoutHolder
 import com.biobeat.run.workout.WorkoutRuntime
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -115,9 +116,16 @@ fun BiobeatRunApp() {
             onThemeModeChange = { repo.setThemeMode(it) },
         ) {
             val scope = rememberCoroutineScope()
-            val runtime = remember { WorkoutRuntime(scope) }
+            val runtime = AppWorkoutHolder.runtime
+            val liveState by runtime.state.collectAsState()
             var tab by remember { mutableStateOf(Tab.HOME) }
             var overlay by remember { mutableStateOf<Overlay>(Overlay.None) }
+
+            LaunchedEffect(liveState != null, overlay) {
+                if (liveState != null && overlay == Overlay.None) {
+                    overlay = Overlay.Live
+                }
+            }
             var social by remember { mutableStateOf(persisted.cachedLeaderboard) }
             var teamPlan by remember { mutableStateOf(persisted.cachedTeamPlan) }
             var outdoorDefault by remember { mutableStateOf(true) }
@@ -171,6 +179,7 @@ fun BiobeatRunApp() {
             fun saveLiveAndShowSummary() {
                 runtime.complete(null)?.let { workout ->
                     val badges = repo.addWorkout(workout)
+                    runtime.clearFinishedSession()
                     overlay = Overlay.Summary(workout, badges)
                     scope.launch {
                         repo.syncPending()
@@ -307,6 +316,7 @@ fun BiobeatRunApp() {
                     onBack = { goBack() },
                     onFinished = { workout ->
                         val badges = repo.addWorkout(workout)
+                        runtime.clearFinishedSession()
                         overlay = Overlay.Summary(workout, badges)
                         scope.launch {
                             repo.syncPending()

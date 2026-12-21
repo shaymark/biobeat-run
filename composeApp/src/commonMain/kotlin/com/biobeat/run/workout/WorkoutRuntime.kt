@@ -10,17 +10,20 @@ import com.biobeat.run.domain.RoutePoint
 import com.biobeat.run.domain.WorkoutDefinition
 import com.biobeat.run.domain.WorkoutKind
 import com.biobeat.run.domain.displayTitle
+import com.biobeat.run.domain.formatDistanceKm
 import com.biobeat.run.domain.formatDuration
 import com.biobeat.run.domain.phaseLabel
 import com.biobeat.run.platform.LocationListener
+import com.biobeat.run.platform.LocationSource
 import com.biobeat.run.platform.LocationTracker
+import com.biobeat.run.platform.PlatformWorkoutKeepAlive
+import com.biobeat.run.platform.SystemTimeProvider
+import com.biobeat.run.platform.TimeProvider
 import com.biobeat.run.platform.VoiceCoach
-import com.biobeat.run.platform.currentTimeMillis
+import com.biobeat.run.platform.VoiceOutput
+import com.biobeat.run.platform.WorkoutKeepAlive
 import com.biobeat.run.platform.randomId
-import com.biobeat.run.platform.startWorkoutKeepAlive
-import com.biobeat.run.platform.stopWorkoutKeepAlive
 import com.biobeat.run.platform.systemLanguageCode
-import com.biobeat.run.platform.updateWorkoutKeepAlive
 import com.biobeat.run.ui.appStringsFor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -45,10 +48,24 @@ data class LiveWorkoutState(
     val startedAtMs: Long,
 )
 
+fun liveKeepAliveStatus(
+    state: LiveWorkoutState,
+    hebrew: Boolean,
+    pausedLabel: String,
+): String {
+    val elapsed = formatDuration(state.snapshot.totalElapsedSec)
+    val distance = formatDistanceKm(state.totalDistanceMeters, hebrew)
+    val phase = if (state.snapshot.paused) pausedLabel else phaseLabel(state.snapshot.phase, hebrew)
+    return "$elapsed · $distance · $phase"
+}
+
 class WorkoutRuntime(
     private val scope: CoroutineScope,
-    private val voice: VoiceCoach = VoiceCoach(),
-    private val location: LocationTracker = LocationTracker(),
+    private val voice: VoiceOutput = VoiceCoach(),
+    private val location: LocationSource = LocationTracker(),
+    private val clock: TimeProvider = SystemTimeProvider,
+    private val keepAlive: WorkoutKeepAlive = PlatformWorkoutKeepAlive,
+    private val indoorNotifier: IndoorIntervalNotifier = PlatformIndoorIntervalNotifier,
 ) {
     private val _state = MutableStateFlow<LiveWorkoutState?>(null)
     val state: StateFlow<LiveWorkoutState?> = _state
@@ -62,18 +79,20 @@ class WorkoutRuntime(
     private var lastPhase: IntervalPhase? = null
     private var halfwaySpoken = false
     private var lastSpokenPace = false
+    private var lastTickAtMs = 0L
 
     fun start(definition: WorkoutDefinition, outdoor: Boolean, withWarmupCooldown: Boolean) {
         stopInternal(clear = true)
         this.definition = definition
         this.outdoor = outdoor
-        this.startedAt = currentTimeMillis()
+        this.startedAt = clock.nowMs()
+        this.lastTickAtMs = startedAt
         tracker = LiveDistanceTracker(workoutStartedAtMs = startedAt)
         engine = IntervalEngine(definition.buildIntervals(withWarmupCooldown && definition.kind != WorkoutKind.FREE_RUN))
         lastPhase = engine?.snapshot()?.phase
         halfwaySpoken = false
         lastSpokenPace = false
-        startWorkoutKeepAlive(definition.displayTitle(uiHebrew()))
+        keepAlive.start(definition.displayTitle(uiHebrew()))
         announcePhase(engine!!.snapshot())
         if (outdoor) {
             location.start(
@@ -86,48 +105,88 @@ class WorkoutRuntime(
             )
         }
         publish(null)
+        updateKeepAlive()
+        syncIndoorIntervalNotifications()
         ticker = scope.launch {
             while (isActive) {
                 delay(1000)
-                val eng = engine ?: break
-                tracker.tick(currentTimeMillis())
-                if (!eng.snapshot().paused && !eng.snapshot().completed) {
-                    val before = eng.snapshot()
-                    val after = eng.tick()
-                    tracker.addPhaseSeconds(before.phase, 1)
-                    maybeEncourage(before, after)
-                    if (after.phase != lastPhase) {
-                        announcePhase(after)
-                        lastPhase = after.phase
-                    }
-                    if (after.completed) {
-                        voice.speak("Workout complete! Walk the Talk!")
-                        voice.beep()
-                        voice.vibrate()
-                        tracker.tick(currentTimeMillis())
-                        publish(uiStrings().workoutComplete)
-                        stopSensors()
-                        break
-                    }
-                    publish(null)
-                    updateWorkoutKeepAlive("${phaseLabel(after.phase, uiHebrew())} · ${after.displayTimerLabel}")
-                } else if (eng.snapshot().paused) {
-                    publish(_state.value?.encouragement)
-                }
+                if (!onTimerTick()) break
             }
         }
     }
 
+    /**
+     * Advances elapsed time from the wall clock. Returns false when the ticker should stop.
+     * Uses the real millisecond delta so a delayed wakeup (screen off / OS throttle)
+     * catches up instead of assuming every [delay] was exactly one second.
+     */
+    internal fun onTimerTick(): Boolean {
+        val eng = engine ?: return false
+        val now = clock.nowMs()
+        tracker.tick(now)
+        val snap = eng.snapshot()
+        if (snap.paused) {
+            lastTickAtMs = now
+            publish(_state.value?.encouragement)
+            updateKeepAlive()
+            return true
+        }
+        if (snap.completed) {
+            publish(uiStrings().workoutComplete)
+            updateKeepAlive()
+            return false
+        }
+        val elapsedMs = (now - lastTickAtMs).coerceAtLeast(0L)
+        val seconds = (elapsedMs / 1000L).toInt()
+        if (seconds <= 0) {
+            publish(null)
+            updateKeepAlive()
+            return true
+        }
+        lastTickAtMs += seconds * 1000L
+        repeat(seconds) {
+            val before = eng.snapshot()
+            if (before.paused || before.completed) return@repeat
+            val after = eng.tick(1)
+            tracker.addPhaseSeconds(before.phase, 1)
+            maybeEncourage(before, after)
+            if (after.phase != lastPhase) {
+                announcePhase(after)
+                lastPhase = after.phase
+            }
+            if (after.completed) {
+                voice.speak("Workout complete! Walk the Talk!")
+                voice.beep()
+                voice.vibrate()
+                tracker.tick(clock.nowMs())
+                publish(uiStrings().workoutComplete)
+                updateKeepAlive()
+                stopSensors()
+                return false
+            }
+        }
+        publish(null)
+        updateKeepAlive()
+        return true
+    }
+
     fun pause() {
+        onTimerTick()
         engine?.pause()
+        lastTickAtMs = clock.nowMs()
+        indoorNotifier.cancel()
         voice.speak("Workout paused.")
         publish(uiStrings().pausedStatus)
+        updateKeepAlive()
     }
 
     fun resume() {
         engine?.resume()
+        lastTickAtMs = clock.nowMs()
         voice.speak("Let's keep going.")
         publish(null)
+        updateKeepAlive()
+        syncIndoorIntervalNotifications()
     }
 
     fun skip() {
@@ -139,9 +198,12 @@ class WorkoutRuntime(
         }
         if (after.completed) {
             publish(uiStrings().workoutComplete)
+            updateKeepAlive()
             stopSensors()
         } else {
             publish(null)
+            updateKeepAlive()
+            syncIndoorIntervalNotifications()
         }
     }
 
@@ -151,9 +213,18 @@ class WorkoutRuntime(
         stopInternal(clear = true)
     }
 
+    fun clearFinishedSession() {
+        if (_state.value?.finished == true) {
+            stopInternal(clear = true)
+        }
+    }
+
     fun complete(manualDistanceMeters: Double?): CompletedWorkout? {
         val def = definition ?: return null
         val eng = engine ?: return null
+        if (!eng.snapshot().paused && !eng.snapshot().completed) {
+            onTimerTick()
+        }
         eng.finish()
         if (manualDistanceMeters != null && tracker.totalDistanceMeters < 5) {
             val runShare = if (tracker.runDurationSec + tracker.walkDurationSec == 0) 0.7
@@ -161,7 +232,8 @@ class WorkoutRuntime(
             tracker.applyManualDistance(manualDistanceMeters, runShare)
         }
         stopSensors()
-        val ended = currentTimeMillis()
+        indoorNotifier.cancel()
+        val ended = clock.nowMs()
         val workout = CompletedWorkout(
             id = randomId(),
             definitionId = def.id,
@@ -188,9 +260,10 @@ class WorkoutRuntime(
     fun currentRoute(): List<RoutePoint> = tracker.route
 
     private fun onLocation(point: RoutePoint) {
-        tracker.addPoint(point, receivedAtMs = currentTimeMillis())
+        tracker.addPoint(point, receivedAtMs = clock.nowMs())
         tracker.tick(point.timestampMs)
         publish(null)
+        updateKeepAlive()
     }
 
     private fun maybeEncourage(before: IntervalSnapshot, after: IntervalSnapshot) {
@@ -247,11 +320,25 @@ class WorkoutRuntime(
         )
     }
 
+    private fun updateKeepAlive() {
+        val live = _state.value ?: return
+        keepAlive.update(liveKeepAliveStatus(live, uiHebrew(), uiStrings().pausedStatus))
+    }
+
+    private fun syncIndoorIntervalNotifications() {
+        indoorNotifier.cancel()
+        if (outdoor) return
+        val snap = engine?.snapshot() ?: return
+        val cues = indoorIntervalTransitionCues(snap, uiHebrew())
+        if (cues.isNotEmpty()) indoorNotifier.schedule(cues)
+    }
+
     private fun stopSensors() {
         ticker?.cancel()
         ticker = null
         location.stop()
-        stopWorkoutKeepAlive()
+        keepAlive.stop()
+        indoorNotifier.cancel()
     }
 
     private fun stopInternal(clear: Boolean) {

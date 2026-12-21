@@ -6,10 +6,15 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
+import platform.AVFAudio.AVAudioSession
+import platform.AVFAudio.AVAudioSessionCategoryOptionDuckOthers
+import platform.AVFAudio.AVAudioSessionCategoryOptionMixWithOthers
+import platform.AVFAudio.AVAudioSessionCategoryPlayback
 import platform.AVFAudio.AVSpeechBoundary
 import platform.AVFAudio.AVSpeechSynthesisVoice
 import platform.AVFAudio.AVSpeechSynthesizer
 import platform.AVFAudio.AVSpeechUtterance
+import platform.AVFAudio.setActive
 import platform.AudioToolbox.AudioServicesPlaySystemSound
 import platform.CoreLocation.CLLocation
 import platform.CoreLocation.CLLocationManager
@@ -69,25 +74,42 @@ actual class FileStore actual constructor() {
     }
 }
 
-actual class VoiceCoach actual constructor() {
+@OptIn(ExperimentalForeignApi::class)
+private fun configureWorkoutAudioSession() {
+    val session = AVAudioSession.sharedInstance()
+    session.setCategory(
+        category = AVAudioSessionCategoryPlayback,
+        mode = null,
+        options = AVAudioSessionCategoryOptionDuckOthers or AVAudioSessionCategoryOptionMixWithOthers,
+        error = null,
+    )
+    session.setActive(active = true, error = null)
+}
+
+actual class VoiceCoach actual constructor() : VoiceOutput {
     private val synthesizer = AVSpeechSynthesizer()
 
-    actual fun speak(text: String) {
+    init {
+        configureWorkoutAudioSession()
+    }
+
+    actual override fun speak(text: String) {
+        configureWorkoutAudioSession()
         val utterance = AVSpeechUtterance.speechUtteranceWithString(text)
         utterance.voice = AVSpeechSynthesisVoice.voiceWithLanguage("en-US")
         utterance.rate = 0.48f
         synthesizer.speakUtterance(utterance)
     }
 
-    actual fun beep() {
+    actual override fun beep() {
         AudioServicesPlaySystemSound(1057u)
     }
 
-    actual fun vibrate() {
+    actual override fun vibrate() {
         UIImpactFeedbackGenerator(UIImpactFeedbackStyle.UIImpactFeedbackStyleMedium).impactOccurred()
     }
 
-    actual fun shutdown() {
+    actual override fun shutdown() {
         synthesizer.stopSpeakingAtBoundary(AVSpeechBoundary.AVSpeechBoundaryImmediate)
     }
 }
@@ -115,32 +137,86 @@ private class IosLocationDelegate(
     }
 }
 
-actual class LocationTracker actual constructor() {
+actual class LocationTracker actual constructor() : LocationSource {
     private val manager = CLLocationManager()
     private var delegate: IosLocationDelegate? = null
 
-    actual fun start(phaseProvider: () -> IntervalPhase, listener: LocationListener) {
+    actual override fun start(phaseProvider: () -> IntervalPhase, listener: LocationListener) {
         val iosDelegate = IosLocationDelegate(phaseProvider, listener)
         delegate = iosDelegate
         manager.delegate = iosDelegate
         manager.desiredAccuracy = kCLLocationAccuracyBest
         manager.distanceFilter = kCLDistanceFilterNone
-        manager.allowsBackgroundLocationUpdates = true
-        manager.pausesLocationUpdatesAutomatically = false
+        manager.activityType = platform.CoreLocation.CLActivityTypeFitness
+        enableBackgroundLocationUpdates()
         manager.requestWhenInUseAuthorization()
         manager.startUpdatingLocation()
     }
 
-    actual fun stop() {
+    actual override fun stop() {
         manager.stopUpdatingLocation()
+        disableBackgroundLocationUpdates()
         manager.delegate = null
         delegate = null
+    }
+
+    private fun enableBackgroundLocationUpdates() {
+        manager.pausesLocationUpdatesAutomatically = false
+        manager.showsBackgroundLocationIndicator = true
+        runCatching { manager.allowsBackgroundLocationUpdates = true }
+    }
+
+    private fun disableBackgroundLocationUpdates() {
+        runCatching { manager.allowsBackgroundLocationUpdates = false }
+        manager.pausesLocationUpdatesAutomatically = true
+        manager.showsBackgroundLocationIndicator = false
     }
 }
 
 actual fun startWorkoutKeepAlive(status: String) = Unit
 actual fun updateWorkoutKeepAlive(status: String) = Unit
 actual fun stopWorkoutKeepAlive() = Unit
+
+private val indoorIntervalNotificationIds = mutableListOf<String>()
+
+actual fun scheduleIndoorIntervalNotifications(transitions: List<com.biobeat.run.workout.ScheduledIntervalCue>) {
+    cancelIndoorIntervalNotifications()
+    if (transitions.isEmpty()) return
+    val center = platform.UserNotifications.UNUserNotificationCenter.currentNotificationCenter()
+    val options = platform.UserNotifications.UNAuthorizationOptionAlert or
+        platform.UserNotifications.UNAuthorizationOptionSound
+    center.requestAuthorizationWithOptions(options) { granted, _ ->
+        if (!granted) return@requestAuthorizationWithOptions
+        transitions.forEach { cue ->
+            val content = platform.UserNotifications.UNMutableNotificationContent().apply {
+                setTitle(cue.title)
+                setBody(cue.body)
+                setSound(platform.UserNotifications.UNNotificationSound.defaultSound)
+            }
+            val trigger = platform.UserNotifications.UNTimeIntervalNotificationTrigger.triggerWithTimeInterval(
+                timeInterval = cue.fireAfterSec.coerceAtLeast(1).toDouble(),
+                repeats = false,
+            )
+            val request = platform.UserNotifications.UNNotificationRequest.requestWithIdentifier(
+                identifier = cue.identifier,
+                content = content,
+                trigger = trigger,
+            )
+            indoorIntervalNotificationIds += cue.identifier
+            center.addNotificationRequest(request) { _ -> }
+        }
+    }
+}
+
+actual fun cancelIndoorIntervalNotifications() {
+    val center = platform.UserNotifications.UNUserNotificationCenter.currentNotificationCenter()
+    val ids = indoorIntervalNotificationIds.toList().ifEmpty {
+        (0 until 64).map { "biobeat.indoor.interval.$it" }
+    }
+    center.removePendingNotificationRequestsWithIdentifiers(ids)
+    center.removeDeliveredNotificationsWithIdentifiers(ids)
+    indoorIntervalNotificationIds.clear()
+}
 
 @OptIn(ExperimentalForeignApi::class)
 actual fun shareWorkout(title: String, text: String, imagePng: ByteArray?, imageFileName: String) {
