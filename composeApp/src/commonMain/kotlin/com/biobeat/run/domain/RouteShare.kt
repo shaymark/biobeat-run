@@ -1,0 +1,166 @@
+package com.biobeat.run.domain
+
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+
+data class ProjectedPoint(
+    val x: Float,
+    val y: Float,
+)
+
+data class RouteProjection(
+    val points: List<ProjectedPoint>,
+    val start: ProjectedPoint?,
+    val end: ProjectedPoint?,
+) {
+    val isEmpty: Boolean get() = points.isEmpty()
+}
+
+data class RouteSharePalette(
+    val background: Long,
+    val card: Long,
+    val map: Long,
+    val grid: Long,
+    val border: Long,
+    val text: Long,
+    val muted: Long,
+    val route: Long,
+    val start: Long,
+    val end: Long,
+)
+
+data class RouteShareImageSpec(
+    val workoutId: String,
+    val title: String,
+    val dateLabel: String,
+    val distanceLabel: String,
+    val durationLabel: String,
+    val paceLabel: String,
+    val speedLabel: String,
+    val route: List<RoutePoint>,
+    val dark: Boolean,
+    val width: Int = 1080,
+    val height: Int = 1080,
+) {
+    val palette: RouteSharePalette
+        get() = if (dark) DarkRouteSharePalette else LightRouteSharePalette
+
+    val fileName: String
+        get() = routeShareFileName(workoutId)
+}
+
+val LightRouteSharePalette = RouteSharePalette(
+    background = 0xFFF8FAFC,
+    card = 0xFFFFFFFF,
+    map = 0xFFE2E8F0,
+    grid = 0xFFCBD5E1,
+    border = 0xFFE2E8F0,
+    text = 0xFF0F172A,
+    muted = 0xFF334155,
+    route = 0xFF0099BC,
+    start = 0xFF16A34A,
+    end = 0xFFD97706,
+)
+
+val DarkRouteSharePalette = RouteSharePalette(
+    background = 0xFF0B1220,
+    card = 0xFF131C2E,
+    map = 0xFF1E293B,
+    grid = 0xFF334155,
+    border = 0xFF263348,
+    text = 0xFFF8FAFC,
+    muted = 0xFF94A3B8,
+    route = 0xFF00B4D8,
+    start = 0xFF22C55E,
+    end = 0xFFF59E0B,
+)
+
+object RouteShareGeometry {
+    const val DEFAULT_MIN_SPAN = 0.0003
+
+    fun project(
+        route: List<RoutePoint>,
+        width: Float,
+        height: Float,
+        padding: Float,
+        minSpan: Double = DEFAULT_MIN_SPAN,
+    ): RouteProjection {
+        if (route.isEmpty() || width <= 0f || height <= 0f) {
+            return RouteProjection(emptyList(), null, null)
+        }
+        val pad = padding.coerceAtLeast(0f)
+        val innerWidth = (width - pad * 2f).coerceAtLeast(1f)
+        val innerHeight = (height - pad * 2f).coerceAtLeast(1f)
+        val minLat = route.minOf { it.lat }
+        val maxLat = route.maxOf { it.lat }
+        val minLon = route.minOf { it.lon }
+        val maxLon = route.maxOf { it.lon }
+        val midLatRad = ((minLat + maxLat) / 2.0) * PI / 180.0
+        val lonScale = cos(midLatRad).let { if (it.isNaN() || it == 0.0) 1.0 else it }
+        val xSpan = max(minSpan, (maxLon - minLon) * lonScale)
+        val ySpan = max(minSpan, maxLat - minLat)
+        val scale = min(innerWidth / xSpan.toFloat(), innerHeight / ySpan.toFloat())
+        val drawnWidth = xSpan.toFloat() * scale
+        val drawnHeight = ySpan.toFloat() * scale
+        val originX = pad + (innerWidth - drawnWidth) / 2f
+        val originY = pad + (innerHeight - drawnHeight) / 2f
+
+        fun projectPoint(lat: Double, lon: Double): ProjectedPoint {
+            val xNorm = (((lon - minLon) * lonScale) / xSpan).toFloat()
+            val yNorm = ((lat - minLat) / ySpan).toFloat()
+            return ProjectedPoint(
+                x = originX + xNorm * drawnWidth,
+                y = originY + (1f - yNorm) * drawnHeight,
+            )
+        }
+
+        val points = route.map { projectPoint(it.lat, it.lon) }
+        return RouteProjection(
+            points = points,
+            start = points.first(),
+            end = points.last(),
+        )
+    }
+}
+
+fun routeShareFileName(workoutId: String): String {
+    val safe = workoutId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.ifBlank { "workout" }
+    return "route_$safe.png"
+}
+
+@OptIn(ExperimentalTime::class)
+fun formatWorkoutShareDate(startedAtMs: Long): String {
+    val local = Instant.fromEpochMilliseconds(startedAtMs.coerceAtLeast(0L))
+        .toLocalDateTime(TimeZone.currentSystemDefault())
+    val day = local.dayOfMonth.toString().padStart(2, '0')
+    val month = local.monthNumber.toString().padStart(2, '0')
+    return "$day.$month.${local.year}"
+}
+
+fun CompletedWorkout.toRouteShareImageSpec(dark: Boolean): RouteShareImageSpec {
+    val run = SpeedStats(runDistanceMeters, runDurationSec)
+    val freeRun = kind == WorkoutKind.FREE_RUN
+    val overallAvg = overallAverageKmh(totalDistanceMeters, durationSec)
+    val overallPace = formatFreeRunPace(totalDistanceMeters, durationSec)
+    return RouteShareImageSpec(
+        workoutId = id,
+        title = titleHe,
+        dateLabel = formatWorkoutShareDate(startedAtMs),
+        distanceLabel = formatDistanceKm(totalDistanceMeters),
+        durationLabel = formatDuration(durationSec),
+        paceLabel = if (freeRun) {
+            if (overallPace == "--:--") "--:--" else "$overallPace דק'/ק\"מ"
+        } else {
+            formatPace(run.paceMinPerKm)
+        },
+        speedLabel = if (freeRun) formatKmh(overallAvg) else formatKmh(run.kmh),
+        route = route,
+        dark = dark,
+    )
+}
