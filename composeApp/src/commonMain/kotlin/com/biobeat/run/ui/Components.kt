@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -28,6 +30,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -36,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import com.biobeat.run.domain.IntervalPhase
 import com.biobeat.run.domain.IntervalSpec
 import com.biobeat.run.domain.RoutePoint
+import com.biobeat.run.domain.UserProfile
 import kotlin.math.max
 import kotlin.math.min
 
@@ -113,12 +119,23 @@ fun WorkoutCard(
 }
 
 @Composable
-fun PrimaryButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    SolidButton(text, modifier, Cyan, Color.White, onClick)
+fun PrimaryButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+    onClick: () -> Unit,
+) {
+    SolidButton(text, modifier, Cyan, Color.White, enabled && !loading, loading, onClick)
 }
 
 @Composable
-fun SecondaryButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun SecondaryButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
     Box(
         modifier
             .fillMaxWidth()
@@ -126,40 +143,52 @@ fun SecondaryButton(text: String, modifier: Modifier = Modifier, onClick: () -> 
             .clip(RoundedCornerShape(14.dp))
             .background(CardIce)
             .border(1.5.dp, Cyan, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = Cyan, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text(text, color = if (enabled) Cyan else TextMuted, fontWeight = FontWeight.Bold, fontSize = 16.sp)
     }
 }
 
 @Composable
 fun SlateButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    SolidButton(text, modifier, Navy, Color.White, onClick)
+    SolidButton(text, modifier, Navy, Color.White, true, false, onClick)
 }
 
 @Composable
 fun GreenButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    SolidButton(text, modifier, Green, Color.White, onClick)
+    SolidButton(text, modifier, Green, Color.White, true, false, onClick)
 }
 
 @Composable
 fun StopButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    SolidButton(text, modifier, StopRed, Color.White, onClick)
+    SolidButton(text, modifier, StopRed, Color.White, true, false, onClick)
 }
 
 @Composable
-private fun SolidButton(text: String, modifier: Modifier, background: Color, content: Color, onClick: () -> Unit) {
+private fun SolidButton(
+    text: String,
+    modifier: Modifier,
+    background: Color,
+    content: Color,
+    enabled: Boolean,
+    loading: Boolean,
+    onClick: () -> Unit,
+) {
     Box(
         modifier
             .fillMaxWidth()
             .height(52.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(background)
-            .clickable(onClick = onClick),
+            .background(if (enabled) background else BorderSubtle)
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = content, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        if (loading) {
+            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+        } else {
+            Text(text, color = if (enabled) content else TextMuted, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        }
     }
 }
 
@@ -168,11 +197,15 @@ fun NavyHeader(
     title: String,
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
+    profile: UserProfile? = null,
+    onProfile: (() -> Unit)? = null,
+    applyStatusBarInset: Boolean = true,
 ) {
     Column(
         Modifier
             .fillMaxWidth()
             .background(NavyDeep)
+            .then(if (applyStatusBarInset) Modifier.statusBarsPadding() else Modifier)
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
         if (onBack != null) {
@@ -182,15 +215,34 @@ fun NavyHeader(
         Row(verticalAlignment = Alignment.CenterVertically) {
             BiobeatLogo(size = 36.dp)
             Spacer(Modifier.width(12.dp))
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text("biobeat  ·  RUN", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+            }
+            if (profile != null && onProfile != null) {
+                ProfileChip(profile, onProfile)
             }
         }
         if (subtitle != null) {
             Spacer(Modifier.height(6.dp))
             Text(subtitle, color = Color.White, fontSize = 14.sp)
         }
+    }
+}
+
+@Composable
+fun ProfileChip(profile: UserProfile, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color.White.copy(alpha = 0.12f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AvatarBubble(profile.avatarEmoji, profile.avatarColor, size = 32.dp)
+        Spacer(Modifier.width(8.dp))
+        Text("פרופיל", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
     }
 }
 
@@ -235,7 +287,21 @@ fun LiveTimer(remainingLabel: String, phase: IntervalPhase) {
             Text(phaseLabel(phase), color = Color.White, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(12.dp))
-        Text(remainingLabel, color = NavyDeep, fontSize = 56.sp, fontWeight = FontWeight.Bold)
+        Text(
+            remainingLabel,
+            color = NavyDeep,
+            fontSize = 56.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.Center,
+            style = TextStyle(
+                textDirection = TextDirection.Ltr,
+                textAlign = TextAlign.Center,
+                fontSize = 56.sp,
+                fontWeight = FontWeight.Bold,
+            ),
+        )
     }
 }
 
@@ -291,6 +357,9 @@ fun MetricGrid(
     currentSpeed: String,
     avgRun: String,
     avgWalk: String,
+    freeRun: Boolean = false,
+    avgSpeed: String = "0.0",
+    avgPace: String = "--:--",
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -298,8 +367,13 @@ fun MetricGrid(
             MetricCard("מהירות נוכחית (קמ\"ש)", currentSpeed, Modifier.weight(1f))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MetricCard("ממוצע ריצה (קמ\"ש)", avgRun, Modifier.weight(1f))
-            MetricCard("ממוצע הליכה (קמ\"ש)", avgWalk, Modifier.weight(1f))
+            if (freeRun) {
+                MetricCard("מהירות ממוצעת (קמ\"ש)", avgSpeed, Modifier.weight(1f))
+                MetricCard("קצב ממוצע (דק'/ק\"מ)", avgPace, Modifier.weight(1f))
+            } else {
+                MetricCard("ממוצע ריצה (קמ\"ש)", avgRun, Modifier.weight(1f))
+                MetricCard("ממוצע הליכה (קמ\"ש)", avgWalk, Modifier.weight(1f))
+            }
         }
     }
 }
@@ -514,7 +588,7 @@ fun ShareWorkoutCard(
     distance: String,
     duration: String,
     runLine: String,
-    walkLine: String,
+    walkLine: String? = null,
 ) {
     Column(
         Modifier
@@ -528,7 +602,9 @@ fun ShareWorkoutCard(
         Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp)
         Text("מרחק $distance  ·  זמן $duration", color = Color.White, fontWeight = FontWeight.Bold)
         Text(runLine, color = Color.White)
-        Text(walkLine, color = Color.White)
+        if (!walkLine.isNullOrBlank()) {
+            Text(walkLine, color = Color.White)
+        }
         Spacer(Modifier.height(6.dp))
         Text("הצטרפו ללוח המובילים ולהורדת האפליקציה:", color = Color.White, fontSize = 13.sp)
         Text(LEADERBOARD_URL, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)

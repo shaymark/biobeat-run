@@ -1,5 +1,6 @@
 package com.biobeat.run.data
 
+import com.biobeat.run.domain.AuthValidation
 import com.biobeat.run.domain.CompletedWorkout
 import com.biobeat.run.domain.CustomWorkoutDraft
 import com.biobeat.run.domain.Gamification
@@ -9,7 +10,6 @@ import com.biobeat.run.platform.FileStore
 import com.biobeat.run.platform.randomId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -24,6 +24,8 @@ data class PersistedState(
     val queuedWorkoutIds: List<String> = emptyList(),
     val cachedLeaderboard: LeaderboardResponse? = null,
     val cachedTeamPlan: List<TeamExtraWorkout> = emptyList(),
+    val deviceId: String? = null,
+    val awaitingProfileSetup: Boolean = false,
 )
 
 class AppRepository(
@@ -48,7 +50,24 @@ class AppRepository(
     }
 
     fun saveProfile(profile: UserProfile) {
-        persist(_state.value.copy(profile = profile))
+        persist(
+            _state.value.copy(
+                profile = profile,
+                deviceId = profile.deviceId,
+                awaitingProfileSetup = _state.value.awaitingProfileSetup && profile.name.isBlank(),
+            ),
+        )
+    }
+
+    fun ensureDeviceId(): String {
+        val existing = _state.value.deviceId ?: _state.value.profile?.deviceId
+        if (!existing.isNullOrBlank()) {
+            if (_state.value.deviceId != existing) persist(_state.value.copy(deviceId = existing))
+            return existing
+        }
+        val created = randomId()
+        persist(_state.value.copy(deviceId = created))
+        return created
     }
 
     fun saveCustomWorkout(draft: CustomWorkoutDraft) {
@@ -77,9 +96,122 @@ class AppRepository(
         persist(_state.value.copy(kudosGiven = kudos, unlockedBadges = unlocked))
     }
 
+    suspend fun requestAuthCode(email: String): String? {
+        val normalized = AuthValidation.normalizeEmail(email)
+        AuthValidation.emailErrorHe(normalized)?.let { return it }
+        return try {
+            api.requestAuthCode(normalized)
+            null
+        } catch (error: ApiException) {
+            error.message
+        } catch (_: Exception) {
+            "אין חיבור לשרת. בדקו את הרשת ונסו שוב."
+        }
+    }
+
+    suspend fun verifyAuthCode(email: String, code: String): String? {
+        val normalized = AuthValidation.normalizeEmail(email)
+        AuthValidation.emailErrorHe(normalized)?.let { return it }
+        AuthValidation.otpErrorHe(code)?.let { return it }
+        val deviceId = ensureDeviceId()
+        val existingToken = _state.value.profile?.token?.takeIf { it.isNotBlank() }
+        return try {
+            val response = api.verifyAuthCode(
+                AuthVerifyCodeRequest(
+                    email = normalized,
+                    code = code.trim(),
+                    deviceId = deviceId,
+                    existingToken = existingToken,
+                ),
+            )
+            applyVerifiedLogin(response, deviceId, normalized)
+            null
+        } catch (error: ApiException) {
+            error.message
+        } catch (_: Exception) {
+            "אין חיבור לשרת. בדקו את הרשת ונסו שוב."
+        }
+    }
+
+    fun applyVerifiedLogin(response: AuthVerifyCodeResponse, deviceId: String, email: String) {
+        val restored = response.workouts.mapNotNull { it.toCompletedWorkout() }
+        val merged = mergeRestoredWorkouts(_state.value.workouts, restored)
+        val existing = _state.value.profile
+        val remote = response.user
+        val restoredName = remote?.name?.trim().orEmpty().ifBlank { existing?.name.orEmpty() }
+        val needsSetup = response.needsProfileSetup || restoredName.isBlank()
+        val profile = UserProfile(
+            name = restoredName,
+            department = remote?.department?.ifBlank { existing?.department.orEmpty() } ?: existing?.department.orEmpty(),
+            avatarEmoji = remote?.avatarEmoji?.ifBlank { existing?.avatarEmoji ?: "🏃" } ?: existing?.avatarEmoji ?: "🏃",
+            avatarColor = remote?.avatarColor?.ifBlank { existing?.avatarColor ?: "#0099BC" } ?: existing?.avatarColor ?: "#0099BC",
+            deviceId = deviceId,
+            token = response.token ?: existing?.token,
+            userId = remote?.id ?: existing?.userId,
+            email = AuthValidation.normalizeEmail(response.email ?: remote?.email ?: email),
+        )
+        val unlocked = Gamification.unlock(
+            merged,
+            _state.value.customWorkouts.size,
+            _state.value.kudosGiven,
+            _state.value.unlockedBadges,
+        )
+        persist(
+            _state.value.copy(
+                profile = profile,
+                workouts = merged,
+                unlockedBadges = unlocked,
+                deviceId = deviceId,
+                awaitingProfileSetup = needsSetup,
+            ),
+        )
+    }
+
+    suspend fun updateRemoteProfile(
+        name: String,
+        department: String,
+        avatarEmoji: String,
+        avatarColor: String,
+    ): String? {
+        val current = _state.value.profile ?: return "יש להתחבר מחדש"
+        val token = current.token?.takeIf { it.isNotBlank() } ?: return "חסר אסימון התחברות"
+        if (name.isBlank()) return "נא להזין שם"
+        return try {
+            val response = api.updateProfile(
+                token,
+                ProfileUpdateRequest(
+                    name = name.trim(),
+                    department = department.trim(),
+                    avatarEmoji = avatarEmoji,
+                    avatarColor = avatarColor,
+                ),
+            )
+            val remote = response.user
+            persist(
+                _state.value.copy(
+                    profile = current.copy(
+                        name = remote?.name?.ifBlank { name.trim() } ?: name.trim(),
+                        department = remote?.department ?: department.trim(),
+                        avatarEmoji = remote?.avatarEmoji ?: avatarEmoji,
+                        avatarColor = remote?.avatarColor ?: avatarColor,
+                        userId = remote?.id ?: current.userId,
+                        email = remote?.email ?: current.email,
+                    ),
+                    awaitingProfileSetup = false,
+                ),
+            )
+            null
+        } catch (error: ApiException) {
+            error.message
+        } catch (_: Exception) {
+            "אין חיבור לשרת. בדקו את הרשת ונסו שוב."
+        }
+    }
+
     suspend fun joinIfNeeded(): Boolean {
         val profile = _state.value.profile ?: return false
         if (!profile.token.isNullOrBlank()) return true
+        if (profile.name.isBlank()) return false
         return runCatching {
             val response = api.join(
                 JoinRequest(
@@ -187,7 +319,7 @@ class AppRepository(
         }.getOrDefault(false)
     }
 
-    fun newDeviceId(): String = _state.value.profile?.deviceId ?: randomId()
+    fun newDeviceId(): String = ensureDeviceId()
 
     companion object {
         private const val FILE = "biobeat-run-state.json"

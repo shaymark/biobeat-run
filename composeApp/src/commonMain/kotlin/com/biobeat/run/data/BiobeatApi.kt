@@ -3,6 +3,8 @@ package com.biobeat.run.data
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.headers
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.readRawBytes
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
@@ -11,19 +13,73 @@ import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.serializer
 
 const val API_BASE = "https://biobeat-run-api.vercel.app"
+
+class ApiException(
+    val statusCode: Int,
+    override val message: String,
+) : Exception(message)
 
 class BiobeatApi(
     private val client: HttpClient = defaultHttpClient(),
 ) {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        encodeDefaults = true
+        explicitNulls = false
+    }
+
     suspend fun join(request: JoinRequest): JoinResponse =
         client.post("$API_BASE/api/join") {
             contentType(ContentType.Application.Json)
             setBody(request)
         }.body()
+
+    suspend fun requestAuthCode(email: String): AuthRequestCodeResponse {
+        val response = client.post("$API_BASE/api/auth-request-code") {
+            contentType(ContentType.Application.Json)
+            setBody(AuthRequestCodeRequest(email))
+        }
+        val parsed = parseBody<AuthRequestCodeResponse>(response)
+        if (!response.status.isSuccess() || !parsed.ok) {
+            throw ApiException(response.status.value, parsed.error?.takeIf { it.isNotBlank() } ?: fallbackError(response.status.value))
+        }
+        return parsed
+    }
+
+    suspend fun verifyAuthCode(request: AuthVerifyCodeRequest): AuthVerifyCodeResponse {
+        val response = client.post("$API_BASE/api/auth-verify-code") {
+            contentType(ContentType.Application.Json)
+            setBody(request)
+        }
+        val parsed = parseBody<AuthVerifyCodeResponse>(response)
+        if (!response.status.isSuccess() || !parsed.ok) {
+            throw ApiException(response.status.value, parsed.error?.takeIf { it.isNotBlank() } ?: fallbackError(response.status.value))
+        }
+        if (parsed.token.isNullOrBlank()) {
+            throw ApiException(response.status.value, "השרת לא החזיר אסימון התחברות")
+        }
+        return parsed
+    }
+
+    suspend fun updateProfile(token: String, request: ProfileUpdateRequest): ProfileUpdateResponse {
+        val response = client.post("$API_BASE/api/profile") {
+            contentType(ContentType.Application.Json)
+            header("X-Runner-Token", token)
+            setBody(request)
+        }
+        val parsed = parseBody<ProfileUpdateResponse>(response)
+        if (!response.status.isSuccess() || !parsed.ok) {
+            throw ApiException(response.status.value, parsed.error?.takeIf { it.isNotBlank() } ?: fallbackError(response.status.value))
+        }
+        return parsed
+    }
 
     suspend fun syncWorkout(token: String, request: WorkoutSyncRequest): WorkoutSyncResponse =
         client.post("$API_BASE/api/workouts") {
@@ -56,6 +112,23 @@ class BiobeatApi(
         client.get(url) {
             headers { append("User-Agent", "BiobeatRun/1.0 (Walk the Talk)") }
         }.readRawBytes()
+
+    private suspend inline fun <reified T> parseBody(response: HttpResponse): T {
+        val text = response.bodyAsText()
+        return runCatching { json.decodeFromString(serializer<T>(), text) }.getOrElse {
+            if (!response.status.isSuccess()) {
+                val error = runCatching { json.decodeFromString(ApiErrorBody.serializer(), text).error }.getOrNull()
+                throw ApiException(response.status.value, error?.takeIf { msg -> msg.isNotBlank() } ?: fallbackError(response.status.value))
+            }
+            throw ApiException(response.status.value, "תשובת השרת לא תקינה")
+        }
+    }
+
+    private fun fallbackError(status: Int): String = when (status) {
+        429 -> "יותר מדי ניסיונות. נסו שוב בעוד כמה דקות."
+        503 -> "השרת אינו זמין כרגע. נסו שוב מאוחר יותר."
+        else -> "שגיאת שרת ($status)"
+    }
 }
 
 fun defaultHttpClient(): HttpClient = HttpClient {
@@ -66,6 +139,7 @@ fun defaultHttpClient(): HttpClient = HttpClient {
                 ignoreUnknownKeys = true
                 isLenient = true
                 encodeDefaults = true
+                explicitNulls = false
             },
         )
     }

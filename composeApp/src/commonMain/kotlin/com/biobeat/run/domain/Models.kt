@@ -20,12 +20,16 @@ enum class WorkoutKind {
 }
 
 @Serializable
+const val OPEN_ENDED_DURATION_SEC = 12 * 3600
+
 data class IntervalSpec(
     val phase: IntervalPhase,
     val durationSec: Int,
     val setIndex: Int? = null,
     val totalSets: Int? = null,
-)
+) {
+    fun isOpenEnded(): Boolean = phase == IntervalPhase.FREE_RUN || durationSec >= OPEN_ENDED_DURATION_SEC
+}
 
 @Serializable
 data class WorkoutDefinition(
@@ -130,7 +134,11 @@ data class UserProfile(
     val deviceId: String,
     val token: String? = null,
     val userId: String? = null,
-)
+    val email: String? = null,
+) {
+    val hasVerifiedEmail: Boolean
+        get() = !email.isNullOrBlank()
+}
 
 @Serializable
 data class CustomWorkoutDraft(
@@ -170,6 +178,24 @@ data class SpeedStats(
 
     val paceMinPerKm: Double
         get() = if (distanceMeters <= 1.0) 0.0 else (durationSec / 60.0) / (distanceMeters / 1000.0)
+}
+
+fun overallAverageKmh(distanceMeters: Double, elapsedSec: Int): Double {
+    if (elapsedSec <= 0 || distanceMeters <= 0.0 || distanceMeters.isNaN()) return 0.0
+    return (distanceMeters / 1000.0) / (elapsedSec / 3600.0)
+}
+
+fun formatFreeRunPace(distanceMeters: Double, elapsedSec: Int): String {
+    val km = distanceMeters / 1000.0
+    if (km < 0.02 || elapsedSec <= 0) return "--:--"
+    val kmh = overallAverageKmh(distanceMeters, elapsedSec)
+    if (kmh <= 0.0 || kmh.isNaN() || kmh.isInfinite()) return "--:--"
+    val paceMinPerKm = (elapsedSec / 60.0) / km
+    if (paceMinPerKm <= 0.0 || paceMinPerKm.isNaN() || paceMinPerKm.isInfinite()) return "--:--"
+    val totalSec = (paceMinPerKm * 60).toInt()
+    val min = totalSec / 60
+    val sec = totalSec % 60
+    return "$min:${sec.toString().padStart(2, '0')}"
 }
 
 fun formatPace(paceMinPerKm: Double): String {

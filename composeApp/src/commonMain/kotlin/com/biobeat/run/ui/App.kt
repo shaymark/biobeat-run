@@ -56,8 +56,10 @@ import com.biobeat.run.domain.WorkoutDefinition
 import com.biobeat.run.domain.WorkoutKind
 import com.biobeat.run.domain.formatDistanceKm
 import com.biobeat.run.domain.formatDuration
+import com.biobeat.run.domain.formatFreeRunPace
 import com.biobeat.run.domain.formatKmh
 import com.biobeat.run.domain.formatPace
+import com.biobeat.run.domain.overallAverageKmh
 import com.biobeat.run.domain.phaseLabelHe
 import com.biobeat.run.domain.toDefinition
 import com.biobeat.run.platform.PlatformBackHandler
@@ -66,6 +68,7 @@ import com.biobeat.run.platform.openUrl
 import com.biobeat.run.platform.randomId
 import com.biobeat.run.platform.shareWorkout
 import com.biobeat.run.workout.WorkoutRuntime
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class Tab { HOME, PLAN, HISTORY, SOCIAL }
@@ -79,6 +82,7 @@ private sealed class Overlay {
     data object Custom : Overlay()
     data object Tips : Overlay()
     data class Flexible(val workout: WorkoutDefinition) : Overlay()
+    data object EditProfile : Overlay()
 }
 
 @Composable
@@ -94,9 +98,17 @@ fun BiobeatRunApp() {
         var teamPlan by remember { mutableStateOf(persisted.cachedTeamPlan) }
         var outdoorDefault by remember { mutableStateOf(true) }
         var confirmLeaveWorkout by remember { mutableStateOf(false) }
+        var profileSavedMessage by remember { mutableStateOf<String?>(null) }
 
-        LaunchedEffect(persisted.profile?.deviceId) {
-            if (persisted.profile != null) {
+        LaunchedEffect(profileSavedMessage) {
+            if (profileSavedMessage != null) {
+                delay(2800)
+                profileSavedMessage = null
+            }
+        }
+
+        LaunchedEffect(persisted.profile?.email, persisted.profile?.token) {
+            if (persisted.profile?.hasVerifiedEmail == true && !persisted.awaitingProfileSetup) {
                 repo.joinIfNeeded()
                 repo.syncPending()
                 social = repo.refreshSocial() ?: social
@@ -105,18 +117,22 @@ fun BiobeatRunApp() {
         }
 
         val profile = persisted.profile
-        if (profile == null) {
-            OnboardingScreen { name, department, emoji, color ->
-                repo.saveProfile(
-                    UserProfile(
-                        name = name,
-                        department = department,
-                        avatarEmoji = emoji,
-                        avatarColor = color,
-                        deviceId = randomId(),
-                    ),
-                )
-            }
+        if (profile?.hasVerifiedEmail != true) {
+            EmailAuthScreen(
+                existingEmailHint = profile?.email,
+                onRequestCode = { email -> repo.requestAuthCode(email) },
+                onVerifyCode = { email, code -> repo.verifyAuthCode(email, code) },
+            )
+            return@BiobeatTheme
+        }
+        if (persisted.awaitingProfileSetup || profile.name.isBlank()) {
+            ProfileEditorScreen(
+                profile = profile,
+                editing = false,
+                onSave = { name, department, emoji, color ->
+                    repo.updateRemoteProfile(name, department, emoji, color)
+                },
+            )
             return@BiobeatTheme
         }
 
@@ -178,42 +194,67 @@ fun BiobeatRunApp() {
                 },
             ) { padding ->
                 Box(Modifier.padding(padding).fillMaxSize().background(Ice)) {
-                    when (tab) {
-                        Tab.HOME -> HomeScreen(
-                            profile = profile,
-                            workouts = persisted.workouts,
-                            social = social,
-                            onStart = { overlay = Overlay.Start(it) },
-                            onFreeRun = { overlay = Overlay.Start(TrainingPlan.freeRun()) },
-                            onCustom = { overlay = Overlay.Custom },
-                            onTips = { overlay = Overlay.Tips },
-                            onPlan = { tab = Tab.PLAN },
-                        )
-                        Tab.PLAN -> PlanScreen(
-                            completedIds = Gamification.completedPlanIds(persisted.workouts),
-                            custom = persisted.customWorkouts,
-                            teamPlan = teamPlan,
-                            onStart = { workout ->
-                                overlay = if (workout.isFlexible) Overlay.Flexible(workout) else Overlay.Start(workout)
-                            },
-                            onTips = { overlay = Overlay.Tips },
-                        )
-                        Tab.HISTORY -> HistoryScreen(persisted.workouts) { overlay = Overlay.HistoryDetail(it) }
-                        Tab.SOCIAL -> SocialScreen(
-                            data = social,
-                            onRefresh = {
-                                scope.launch {
-                                    repo.syncPending()
-                                    social = repo.refreshSocial() ?: social
-                                }
-                            },
-                            onKudos = { id ->
-                                scope.launch {
-                                    repo.sendKudos(id)
-                                    social = repo.refreshSocial() ?: social
-                                }
-                            },
-                        )
+                    Column(Modifier.fillMaxSize()) {
+                        profileSavedMessage?.let { message ->
+                            Text(
+                                message,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Green)
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                            )
+                        }
+                        Box(Modifier.weight(1f).fillMaxSize()) {
+                            when (tab) {
+                                Tab.HOME -> HomeScreen(
+                                    profile = profile,
+                                    workouts = persisted.workouts,
+                                    social = social,
+                                    onStart = { overlay = Overlay.Start(it) },
+                                    onFreeRun = { overlay = Overlay.Start(TrainingPlan.freeRun()) },
+                                    onCustom = { overlay = Overlay.Custom },
+                                    onTips = { overlay = Overlay.Tips },
+                                    onPlan = { tab = Tab.PLAN },
+                                    onEditProfile = { overlay = Overlay.EditProfile },
+                                )
+                                Tab.PLAN -> PlanScreen(
+                                    profile = profile,
+                                    completedIds = Gamification.completedPlanIds(persisted.workouts),
+                                    custom = persisted.customWorkouts,
+                                    teamPlan = teamPlan,
+                                    onStart = { workout ->
+                                        overlay = if (workout.isFlexible) Overlay.Flexible(workout) else Overlay.Start(workout)
+                                    },
+                                    onTips = { overlay = Overlay.Tips },
+                                    onEditProfile = { overlay = Overlay.EditProfile },
+                                )
+                                Tab.HISTORY -> HistoryScreen(
+                                    profile = profile,
+                                    workouts = persisted.workouts,
+                                    onOpen = { overlay = Overlay.HistoryDetail(it) },
+                                    onEditProfile = { overlay = Overlay.EditProfile },
+                                )
+                                Tab.SOCIAL -> SocialScreen(
+                                    profile = profile,
+                                    data = social,
+                                    onRefresh = {
+                                        scope.launch {
+                                            repo.syncPending()
+                                            social = repo.refreshSocial() ?: social
+                                        }
+                                    },
+                                    onKudos = { id ->
+                                        scope.launch {
+                                            repo.sendKudos(id)
+                                            social = repo.refreshSocial() ?: social
+                                        }
+                                    },
+                                    onEditProfile = { overlay = Overlay.EditProfile },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -265,6 +306,20 @@ fun BiobeatRunApp() {
                 onBack = { overlay = Overlay.None },
                 onPick = { overlay = Overlay.Start(it.copy(id = current.workout.id, week = 5, day = current.workout.day, titleHe = current.workout.titleHe)) },
             )
+            Overlay.EditProfile -> ProfileEditorScreen(
+                profile = profile,
+                editing = true,
+                onBack = { overlay = Overlay.None },
+                onSave = { name, department, emoji, color ->
+                    val error = repo.updateRemoteProfile(name, department, emoji, color)
+                    if (error == null) {
+                        social = repo.refreshSocial() ?: social
+                        overlay = Overlay.None
+                        profileSavedMessage = "הפרופיל עודכן בהצלחה"
+                    }
+                    error
+                },
+            )
         }
     }
 }
@@ -294,55 +349,18 @@ private fun shareCompleted(workout: CompletedWorkout) {
         appendLine(workout.titleHe)
         appendLine("מרחק: ${formatDistanceKm(workout.totalDistanceMeters)}")
         appendLine("זמן: ${formatDuration(workout.durationSec)}")
-        appendLine("ריצה: ${formatKmh(run.kmh)} · ${formatPace(run.paceMinPerKm)}")
-        appendLine("הליכה: ${formatKmh(walk.kmh)} · ${formatPace(walk.paceMinPerKm)}")
+        if (workout.kind == WorkoutKind.FREE_RUN) {
+            val avg = overallAverageKmh(workout.totalDistanceMeters, workout.durationSec)
+            appendLine("מהירות ממוצעת: ${formatKmh(avg)}")
+            appendLine("קצב ממוצע: ${formatFreeRunPace(workout.totalDistanceMeters, workout.durationSec)} דק'/ק\"מ")
+        } else {
+            appendLine("ריצה: ${formatKmh(run.kmh)} · ${formatPace(run.paceMinPerKm)}")
+            appendLine("הליכה: ${formatKmh(walk.kmh)} · ${formatPace(walk.paceMinPerKm)}")
+        }
         appendLine("הבריאות מתחילה בנו")
         appendLine("הצטרפו ללוח המובילים ולהורדת האפליקציה: $LEADERBOARD_URL")
     }
     shareWorkout("Biobeat Run", text, null)
-}
-
-@Composable
-private fun OnboardingScreen(onJoin: (String, String, String, String) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var department by remember { mutableStateOf("") }
-    var emoji by remember { mutableStateOf("🏃") }
-    var color by remember { mutableStateOf("#0099BC") }
-    val emojis = listOf("🏃", "🚶", "💪", "🔥", "⭐", "🌟", "🎯", "❤️")
-    val colors = listOf("#0099BC", "#D97706", "#16A34A", "#1E293B", "#6366F1")
-    AthleticScreen {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            NavyHeader("Walk the Talk", TrainingPlan.SLOGAN)
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                BiobeatLogo(size = 72.dp)
-                Text("ברוכים הבאים לתוכנית 5 ק\"מ", color = NavyDeep, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-                Text(TrainingPlan.welcomeHe, color = TextMuted)
-                OutlinedTextField(name, { name = it }, label = { Text("השם שלכם") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(department, { department = it }, label = { Text("מחלקה / צוות בביוביט (אופציונלי)") }, modifier = Modifier.fillMaxWidth())
-                Text("בחרו אווטאר", fontWeight = FontWeight.Bold, color = NavyDeep)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    emojis.forEach { item ->
-                        Text(
-                            item,
-                            fontSize = 26.sp,
-                            modifier = Modifier
-                                .clickable { emoji = item }
-                                .background(if (emoji == item) RunCyanSoft else Color.White, RoundedCornerShape(12.dp))
-                                .padding(8.dp),
-                        )
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    colors.forEach { item ->
-                        Box(Modifier.width(36.dp).height(36.dp).background(Color(parseHex(item)), RoundedCornerShape(18.dp)).clickable { color = item })
-                    }
-                }
-                PrimaryButton("יאללה, מתחילים") {
-                    if (name.isNotBlank()) onJoin(name.trim(), department.trim(), emoji, color)
-                }
-            }
-        }
-    }
 }
 
 @Composable
@@ -355,13 +373,20 @@ private fun HomeScreen(
     onCustom: () -> Unit,
     onTips: () -> Unit,
     onPlan: () -> Unit,
+    onEditProfile: () -> Unit,
 ) {
     val days = daysUntilMarathon()
     val completed = Gamification.completedPlanIds(workouts)
     val next = TrainingPlan.workouts.firstOrNull { it.id !in completed } ?: TrainingPlan.workouts.last()
     val team = social?.teamStats
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).background(Ice)) {
-        NavyHeader("שלום ${profile.name}", TrainingPlan.PROGRAM_SUBTITLE)
+        NavyHeader(
+            "שלום ${profile.name}",
+            TrainingPlan.PROGRAM_SUBTITLE,
+            profile = profile,
+            onProfile = onEditProfile,
+            applyStatusBarInset = false,
+        )
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             MarathonHeroCard(days, TrainingPlan.SLOGAN)
             WorkoutCard(
@@ -387,14 +412,22 @@ private fun HomeScreen(
 
 @Composable
 private fun PlanScreen(
+    profile: UserProfile,
     completedIds: Set<String>,
     custom: List<CustomWorkoutDraft>,
     teamPlan: List<TeamExtraWorkout>,
     onStart: (WorkoutDefinition) -> Unit,
     onTips: () -> Unit,
+    onEditProfile: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).background(Ice)) {
-        NavyHeader("תוכנית אימונים", TrainingPlan.PROGRAM_TITLE)
+        NavyHeader(
+            "תוכנית אימונים",
+            TrainingPlan.PROGRAM_TITLE,
+            profile = profile,
+            onProfile = onEditProfile,
+            applyStatusBarInset = false,
+        )
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("שלושה אימונים בשבוע · חימום ושחרור 5 דק'", color = TextMuted)
             TrainingPlan.weeks.forEach { week ->
@@ -501,7 +534,8 @@ private fun LiveWorkoutScreen(
     var confirmDistance by remember { mutableStateOf("") }
     var askDistance by remember { mutableStateOf(false) }
     val currentSpec = state.snapshot.current
-    val intervalProgress = if (currentSpec == null || currentSpec.durationSec <= 0) 1f
+    val openEnded = state.snapshot.isOpenEnded || state.definition.kind == WorkoutKind.FREE_RUN
+    val intervalProgress = if (currentSpec == null || currentSpec.durationSec <= 0 || openEnded) 1f
     else 1f - (state.snapshot.remainingSec.toFloat() / currentSpec.durationSec.toFloat())
     AthleticScreen {
         Column(Modifier.fillMaxSize()) {
@@ -512,21 +546,29 @@ private fun LiveWorkoutScreen(
             ) {
                 state.snapshot.setLabel?.let { Text(it, color = TextMuted) }
                 Spacer(Modifier.height(8.dp))
-                LiveTimer(formatDuration(state.snapshot.remainingSec), phase)
-                val next = state.snapshot.next
+                LiveTimer(state.snapshot.displayTimerLabel, phase)
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    if (next != null) "הבא: ${next.durationSec / 60} דק' ${phaseLabelHe(next.phase)}" else "האינטרוול האחרון",
-                    color = TextMuted,
-                )
-                Spacer(Modifier.height(14.dp))
-                IntervalTimeline(state.snapshot.intervals, state.snapshot.currentIndex, intervalProgress)
+                if (openEnded) {
+                    Text("זמן ריצה", color = TextMuted)
+                } else {
+                    val next = state.snapshot.next
+                    Text(
+                        if (next != null) "הבא: ${next.durationSec / 60} דק' ${phaseLabelHe(next.phase)}" else "האינטרוול האחרון",
+                        color = TextMuted,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    IntervalTimeline(state.snapshot.intervals, state.snapshot.currentIndex, intervalProgress)
+                }
                 Spacer(Modifier.height(16.dp))
+                val elapsedSec = state.snapshot.totalElapsedSec
                 MetricGrid(
                     distance = metricKm(state.totalDistanceMeters),
                     currentSpeed = metricKmh(state.currentSpeedKmh),
                     avgRun = metricKmh(state.avgRunKmh),
                     avgWalk = metricKmh(state.avgWalkKmh),
+                    freeRun = openEnded,
+                    avgSpeed = metricKmh(overallAverageKmh(state.totalDistanceMeters, elapsedSec)),
+                    avgPace = formatFreeRunPace(state.totalDistanceMeters, elapsedSec),
                 )
                 state.encouragement?.let {
                     Text(it, color = NavyDeep, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
@@ -547,7 +589,9 @@ private fun LiveWorkoutScreen(
                         } else {
                             SlateButton("השהיה", Modifier.weight(1f)) { runtime.pause() }
                         }
-                        SecondaryButton("דלג", Modifier.weight(1f)) { runtime.skip() }
+                        if (!openEnded) {
+                            SecondaryButton("דלג", Modifier.weight(1f)) { runtime.skip() }
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
                     StopButton("סיום אימון") {
@@ -573,6 +617,9 @@ private fun SummaryScreen(
 ) {
     val run = SpeedStats(workout.runDistanceMeters, workout.runDurationSec)
     val walk = SpeedStats(workout.walkDistanceMeters, workout.walkDurationSec)
+    val freeRun = workout.kind == WorkoutKind.FREE_RUN
+    val overallAvg = overallAverageKmh(workout.totalDistanceMeters, workout.durationSec)
+    val overallPace = formatFreeRunPace(workout.totalDistanceMeters, workout.durationSec)
     val total = (workout.runDistanceMeters + workout.walkDistanceMeters).coerceAtLeast(1.0)
     AthleticScreen {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -594,23 +641,32 @@ private fun SummaryScreen(
                     StatChip("זמן", formatDuration(workout.durationSec))
                 }
                 IceCard {
-                    KeyValueRow("מהירות ריצה ממוצעת", "${formatKmh(run.kmh)} · ${formatPace(run.paceMinPerKm)}")
-                    KeyValueRow("מהירות הליכה ממוצעת", "${formatKmh(walk.kmh)} · ${formatPace(walk.paceMinPerKm)}")
-                    Spacer(Modifier.height(8.dp))
-                    Text("ריצה מול הליכה", color = NavyDeep)
-                    LinearProgressIndicator(
-                        progress = { (workout.runDistanceMeters / total).toFloat() },
-                        modifier = Modifier.fillMaxWidth().height(8.dp),
-                        color = Cyan,
-                        trackColor = BorderSubtle,
-                    )
+                    if (freeRun) {
+                        KeyValueRow("מהירות ממוצעת", formatKmh(overallAvg))
+                        KeyValueRow("קצב ממוצע", if (overallPace == "--:--") "--:--" else "$overallPace דק'/ק\"מ")
+                    } else {
+                        KeyValueRow("מהירות ריצה ממוצעת", "${formatKmh(run.kmh)} · ${formatPace(run.paceMinPerKm)}")
+                        KeyValueRow("מהירות הליכה ממוצעת", "${formatKmh(walk.kmh)} · ${formatPace(walk.paceMinPerKm)}")
+                        Spacer(Modifier.height(8.dp))
+                        Text("ריצה מול הליכה", color = NavyDeep)
+                        LinearProgressIndicator(
+                            progress = { (workout.runDistanceMeters / total).toFloat() },
+                            modifier = Modifier.fillMaxWidth().height(8.dp),
+                            color = Cyan,
+                            trackColor = BorderSubtle,
+                        )
+                    }
                 }
                 ShareWorkoutCard(
                     title = workout.titleHe,
                     distance = formatDistanceKm(workout.totalDistanceMeters),
                     duration = formatDuration(workout.durationSec),
-                    runLine = "ריצה ${formatKmh(run.kmh)} · ${formatPace(run.paceMinPerKm)}",
-                    walkLine = "הליכה ${formatKmh(walk.kmh)} · ${formatPace(walk.paceMinPerKm)}",
+                    runLine = if (freeRun) {
+                        "ממוצע ${formatKmh(overallAvg)} · קצב ${if (overallPace == "--:--") "--:--" else "$overallPace דק'/ק\"מ"}"
+                    } else {
+                        "ריצה ${formatKmh(run.kmh)} · ${formatPace(run.paceMinPerKm)}"
+                    },
+                    walkLine = if (freeRun) null else "הליכה ${formatKmh(walk.kmh)} · ${formatPace(walk.paceMinPerKm)}",
                 )
                 PrimaryButton("שיתוף האימון", onClick = onShare)
                 SecondaryButton("חזרה לבית", onClick = onDone)
@@ -620,9 +676,20 @@ private fun SummaryScreen(
 }
 
 @Composable
-private fun HistoryScreen(workouts: List<CompletedWorkout>, onOpen: (CompletedWorkout) -> Unit) {
+private fun HistoryScreen(
+    profile: UserProfile,
+    workouts: List<CompletedWorkout>,
+    onOpen: (CompletedWorkout) -> Unit,
+    onEditProfile: () -> Unit,
+) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).background(Ice)) {
-        NavyHeader("היסטוריית אימונים", "${workouts.size} אימונים שמורים")
+        NavyHeader(
+            "היסטוריית אימונים",
+            "${workouts.size} אימונים שמורים",
+            profile = profile,
+            onProfile = onEditProfile,
+            applyStatusBarInset = false,
+        )
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (workouts.isEmpty()) Text("עדיין אין אימונים. האימון הראשון מחכה לכם!", color = TextMuted)
             workouts.forEach { workout ->
@@ -639,14 +706,22 @@ private fun HistoryScreen(workouts: List<CompletedWorkout>, onOpen: (CompletedWo
 
 @Composable
 private fun SocialScreen(
+    profile: UserProfile,
     data: LeaderboardResponse?,
     onRefresh: () -> Unit,
     onKudos: (String) -> Unit,
+    onEditProfile: () -> Unit,
 ) {
     var sub by remember { mutableIntStateOf(0) }
     var sort by remember { mutableStateOf("plan") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).background(Ice)) {
-        NavyHeader("הצוות של ביוביט", "Walk the Talk")
+        NavyHeader(
+            "הצוות של ביוביט",
+            "Walk the Talk",
+            profile = profile,
+            onProfile = onEditProfile,
+            applyStatusBarInset = false,
+        )
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(sub == 0, { sub = 0 }, { Text("דירוג") })
@@ -654,6 +729,7 @@ private fun SocialScreen(
                 FilterChip(sub == 2, { sub = 2 }, { Text("פיד") })
             }
             WeeklyKmMeter(data?.teamStats?.weeklyKm ?: 0.0, data?.teamStats?.weeklyGoalKm ?: 80.0, data?.teamStats?.weeklyWorkouts ?: 0)
+            SecondaryButton("עריכת פרופיל", onClick = onEditProfile)
             SecondaryButton("פתח אתר ולוח מובילים") { openUrl(LEADERBOARD_URL) }
             TextButton(onClick = onRefresh) { Text("רענון מהשרת", color = Cyan) }
             if (data == null) {

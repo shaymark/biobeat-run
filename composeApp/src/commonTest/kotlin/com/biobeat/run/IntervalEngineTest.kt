@@ -58,4 +58,35 @@ class IntervalEngineTest {
         assertEquals(IntervalPhase.RUN, intervals.first().phase)
         assertEquals(15 * 60, intervals.first().durationSec)
     }
+
+    @Test
+    fun freeRunDisplaysElapsedCountUpFromZero() {
+        val engine = IntervalEngine(TrainingPlan.freeRun().buildIntervals())
+        val start = engine.snapshot()
+        assertTrue(start.isOpenEnded)
+        assertEquals(0, start.displayTimerSec)
+        assertEquals("00:00", start.displayTimerLabel)
+        assertTrue(start.remainingSec > 12 * 3600, "sentinel remaining ${start.remainingSec}")
+        assertTrue(start.displayTimerLabel != formatHugeCountdown(start.remainingSec))
+
+        engine.tick(5)
+        val afterFive = engine.snapshot()
+        assertEquals(5, afterFive.totalElapsedSec)
+        assertEquals(5, afterFive.displayTimerSec)
+        assertEquals("00:05", afterFive.displayTimerLabel)
+        assertTrue(afterFive.remainingSec > 12 * 3600)
+
+        engine.tick(3600)
+        val afterHour = engine.snapshot()
+        assertEquals(3605, afterHour.displayTimerSec)
+        assertEquals("1:00:05", afterHour.displayTimerLabel)
+        assertFalse(afterHour.completed)
+    }
+
+    private fun formatHugeCountdown(remainingSec: Int): String {
+        val h = remainingSec / 3600
+        val m = (remainingSec % 3600) / 60
+        val s = remainingSec % 60
+        return "$h:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}"
+    }
 }
