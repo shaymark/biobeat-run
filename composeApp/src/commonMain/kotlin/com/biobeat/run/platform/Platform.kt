@@ -63,6 +63,9 @@ expect fun startWorkoutKeepAlive(status: String)
 expect fun updateWorkoutKeepAlive(status: String)
 expect fun stopWorkoutKeepAlive()
 
+expect fun scheduleIndoorIntervalNotifications(transitions: List<com.biobeat.run.workout.ScheduledIntervalCue>)
+expect fun cancelIndoorIntervalNotifications()
+
 expect fun shareWorkout(title: String, text: String, imagePng: ByteArray?, imageFileName: String = "route.png")
 
 expect fun renderRouteSharePng(spec: RouteShareImageSpec): ByteArray?

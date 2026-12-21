@@ -177,6 +177,47 @@ actual fun startWorkoutKeepAlive(status: String) = Unit
 actual fun updateWorkoutKeepAlive(status: String) = Unit
 actual fun stopWorkoutKeepAlive() = Unit
 
+private val indoorIntervalNotificationIds = mutableListOf<String>()
+
+actual fun scheduleIndoorIntervalNotifications(transitions: List<com.biobeat.run.workout.ScheduledIntervalCue>) {
+    cancelIndoorIntervalNotifications()
+    if (transitions.isEmpty()) return
+    val center = platform.UserNotifications.UNUserNotificationCenter.currentNotificationCenter()
+    val options = platform.UserNotifications.UNAuthorizationOptionAlert or
+        platform.UserNotifications.UNAuthorizationOptionSound
+    center.requestAuthorizationWithOptions(options) { granted, _ ->
+        if (!granted) return@requestAuthorizationWithOptions
+        transitions.forEach { cue ->
+            val content = platform.UserNotifications.UNMutableNotificationContent().apply {
+                setTitle(cue.title)
+                setBody(cue.body)
+                setSound(platform.UserNotifications.UNNotificationSound.defaultSound)
+            }
+            val trigger = platform.UserNotifications.UNTimeIntervalNotificationTrigger.triggerWithTimeInterval(
+                timeInterval = cue.fireAfterSec.coerceAtLeast(1).toDouble(),
+                repeats = false,
+            )
+            val request = platform.UserNotifications.UNNotificationRequest.requestWithIdentifier(
+                identifier = cue.identifier,
+                content = content,
+                trigger = trigger,
+            )
+            indoorIntervalNotificationIds += cue.identifier
+            center.addNotificationRequest(request) { _ -> }
+        }
+    }
+}
+
+actual fun cancelIndoorIntervalNotifications() {
+    val center = platform.UserNotifications.UNUserNotificationCenter.currentNotificationCenter()
+    val ids = indoorIntervalNotificationIds.toList().ifEmpty {
+        (0 until 64).map { "biobeat.indoor.interval.$it" }
+    }
+    center.removePendingNotificationRequestsWithIdentifiers(ids)
+    center.removeDeliveredNotificationsWithIdentifiers(ids)
+    indoorIntervalNotificationIds.clear()
+}
+
 @OptIn(ExperimentalForeignApi::class)
 actual fun shareWorkout(title: String, text: String, imagePng: ByteArray?, imageFileName: String) {
     val items = mutableListOf<Any>()

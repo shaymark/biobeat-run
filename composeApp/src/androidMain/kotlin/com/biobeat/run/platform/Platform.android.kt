@@ -144,6 +144,10 @@ actual fun stopWorkoutKeepAlive() {
     WorkoutForegroundService.stop(BiobeatApp.instance)
 }
 
+actual fun scheduleIndoorIntervalNotifications(transitions: List<com.biobeat.run.workout.ScheduledIntervalCue>) = Unit
+
+actual fun cancelIndoorIntervalNotifications() = Unit
+
 actual fun shareWorkout(title: String, text: String, imagePng: ByteArray?, imageFileName: String) {
     val context = BiobeatApp.instance
     val intent = Intent(Intent.ACTION_SEND).apply {

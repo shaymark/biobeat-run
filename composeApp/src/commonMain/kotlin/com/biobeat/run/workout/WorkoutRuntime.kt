@@ -65,6 +65,7 @@ class WorkoutRuntime(
     private val location: LocationSource = LocationTracker(),
     private val clock: TimeProvider = SystemTimeProvider,
     private val keepAlive: WorkoutKeepAlive = PlatformWorkoutKeepAlive,
+    private val indoorNotifier: IndoorIntervalNotifier = PlatformIndoorIntervalNotifier,
 ) {
     private val _state = MutableStateFlow<LiveWorkoutState?>(null)
     val state: StateFlow<LiveWorkoutState?> = _state
@@ -105,6 +106,7 @@ class WorkoutRuntime(
         }
         publish(null)
         updateKeepAlive()
+        syncIndoorIntervalNotifications()
         ticker = scope.launch {
             while (isActive) {
                 delay(1000)
@@ -172,6 +174,7 @@ class WorkoutRuntime(
         onTimerTick()
         engine?.pause()
         lastTickAtMs = clock.nowMs()
+        indoorNotifier.cancel()
         voice.speak("Workout paused.")
         publish(uiStrings().pausedStatus)
         updateKeepAlive()
@@ -183,6 +186,7 @@ class WorkoutRuntime(
         voice.speak("Let's keep going.")
         publish(null)
         updateKeepAlive()
+        syncIndoorIntervalNotifications()
     }
 
     fun skip() {
@@ -199,6 +203,7 @@ class WorkoutRuntime(
         } else {
             publish(null)
             updateKeepAlive()
+            syncIndoorIntervalNotifications()
         }
     }
 
@@ -227,6 +232,7 @@ class WorkoutRuntime(
             tracker.applyManualDistance(manualDistanceMeters, runShare)
         }
         stopSensors()
+        indoorNotifier.cancel()
         val ended = clock.nowMs()
         val workout = CompletedWorkout(
             id = randomId(),
@@ -319,11 +325,20 @@ class WorkoutRuntime(
         keepAlive.update(liveKeepAliveStatus(live, uiHebrew(), uiStrings().pausedStatus))
     }
 
+    private fun syncIndoorIntervalNotifications() {
+        indoorNotifier.cancel()
+        if (outdoor) return
+        val snap = engine?.snapshot() ?: return
+        val cues = indoorIntervalTransitionCues(snap, uiHebrew())
+        if (cues.isNotEmpty()) indoorNotifier.schedule(cues)
+    }
+
     private fun stopSensors() {
         ticker?.cancel()
         ticker = null
         location.stop()
         keepAlive.stop()
+        indoorNotifier.cancel()
     }
 
     private fun stopInternal(clear: Boolean) {
