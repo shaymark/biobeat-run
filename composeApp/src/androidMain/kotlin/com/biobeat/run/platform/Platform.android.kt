@@ -46,7 +46,7 @@ actual class VoiceCoach actual constructor() : TextToSpeech.OnInitListener {
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            tts.language = Locale("he", "IL")
+            tts.language = Locale.US
             ready = true
         }
     }

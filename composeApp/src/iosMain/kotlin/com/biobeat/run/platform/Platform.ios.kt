@@ -66,7 +66,7 @@ actual class VoiceCoach actual constructor() {
 
     actual fun speak(text: String) {
         val utterance = AVSpeechUtterance.speechUtteranceWithString(text)
-        utterance.voice = AVSpeechSynthesisVoice.voiceWithLanguage("he-IL")
+        utterance.voice = AVSpeechSynthesisVoice.voiceWithLanguage("en-US")
         utterance.rate = 0.48f
         synthesizer.speakUtterance(utterance)
     }

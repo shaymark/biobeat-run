@@ -14,18 +14,20 @@ import com.biobeat.run.generated.resources.Res
 import com.biobeat.run.generated.resources.heebo_regular
 import org.jetbrains.compose.resources.Font
 
-val Navy = Color(0xFF1A1044)
-val NavyDeep = Color(0xFF130B33)
-val Cyan = Color(0xFF00B4D8)
-val Amber = Color(0xFFF59E0B)
-val Green = Color(0xFF52B734)
-val Ice = Color(0xFFF4FBFD)
+val Navy = Color(0xFF1E293B)
+val NavyDeep = Color(0xFF0F172A)
+val Cyan = Color(0xFF0099BC)
+val Amber = Color(0xFFD97706)
+val Green = Color(0xFF16A34A)
+val StopRed = Color(0xFFDC2626)
+val Ice = Color(0xFFF8FAFC)
 val CardIce = Color(0xFFFFFFFF)
 val SoftBlue = Color(0xFF7DD3FC)
 val IndigoCalm = Color(0xFF6366F1)
 val WalkGreenSoft = Color(0xFFE8F8E4)
 val RunCyanSoft = Color(0xFFE0F7FC)
-val TextMuted = Color(0xFF5B5675)
+val TextMuted = Color(0xFF334155)
+val BorderSubtle = Color(0xFFE2E8F0)
 
 @Composable
 fun heeboFamily(): FontFamily {
@@ -56,8 +58,8 @@ fun BiobeatTheme(content: @Composable () -> Unit) {
             tertiary = Green,
             background = Ice,
             surface = CardIce,
-            onBackground = Navy,
-            onSurface = Navy,
+            onBackground = NavyDeep,
+            onSurface = NavyDeep,
             primaryContainer = RunCyanSoft,
             secondaryContainer = Color(0xFFFFF4D6),
         ),
