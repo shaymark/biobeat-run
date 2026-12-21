@@ -4,7 +4,9 @@ import com.biobeat.run.domain.IntervalPhase
 import com.biobeat.run.domain.RoutePoint
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
+import platform.AVFAudio.AVSpeechBoundary
 import platform.AVFAudio.AVSpeechSynthesisVoice
 import platform.AVFAudio.AVSpeechSynthesizer
 import platform.AVFAudio.AVSpeechUtterance
@@ -12,26 +14,30 @@ import platform.AudioToolbox.AudioServicesPlaySystemSound
 import platform.CoreLocation.CLLocation
 import platform.CoreLocation.CLLocationManager
 import platform.CoreLocation.CLLocationManagerDelegateProtocol
+import platform.CoreLocation.kCLDistanceFilterNone
 import platform.CoreLocation.kCLLocationAccuracyBest
+import platform.Foundation.NSData
+import platform.Foundation.NSDate
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSString
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
+import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.NSUserDomainMask
 import platform.Foundation.NSUUID
 import platform.Foundation.create
+import platform.Foundation.timeIntervalSince1970
 import platform.Foundation.writeToFile
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
 import platform.UIKit.UIImpactFeedbackGenerator
 import platform.UIKit.UIImpactFeedbackStyle
 import platform.darwin.NSObject
-import platform.posix.memcpy
 
 actual fun currentTimeMillis(): Long =
-    (platform.Foundation.NSDate().timeIntervalSince1970 * 1000.0).toLong()
+    (NSDate().timeIntervalSince1970 * 1000.0).toLong()
 
 @OptIn(ExperimentalForeignApi::class)
 actual class FileStore actual constructor() {
@@ -43,7 +49,7 @@ actual class FileStore actual constructor() {
     actual fun read(name: String): String? {
         val path = "$dir/$name"
         return if (NSFileManager.defaultManager.fileExistsAtPath(path)) {
-            NSString.create(contentsOfFile = path, encoding = platform.Foundation.NSUTF8StringEncoding, error = null) as String?
+            NSString.create(contentsOfFile = path, encoding = NSUTF8StringEncoding, error = null) as String?
         } else {
             null
         }
@@ -51,7 +57,7 @@ actual class FileStore actual constructor() {
 
     actual fun write(name: String, content: String) {
         val path = "$dir/$name"
-        (content as NSString).writeToFile(path, atomically = true, encoding = platform.Foundation.NSUTF8StringEncoding, error = null)
+        (content as NSString).writeToFile(path, atomically = true, encoding = NSUTF8StringEncoding, error = null)
     }
 }
 
@@ -74,22 +80,28 @@ actual class VoiceCoach actual constructor() {
     }
 
     actual fun shutdown() {
-        synthesizer.stopSpeakingAtBoundary(platform.AVFAudio.AVSpeechBoundary.AVSpeechBoundaryImmediate)
+        synthesizer.stopSpeakingAtBoundary(AVSpeechBoundary.AVSpeechBoundaryImmediate)
     }
 }
 
+@OptIn(ExperimentalForeignApi::class)
 private class IosLocationDelegate(
     private val phaseProvider: () -> IntervalPhase,
     private val listener: LocationListener,
 ) : NSObject(), CLLocationManagerDelegateProtocol {
     override fun locationManager(manager: CLLocationManager, didUpdateLocations: List<*>) {
         val location = didUpdateLocations.lastOrNull() as? CLLocation ?: return
+        val (lat, lon) = location.coordinate.useContents { latitude to longitude }
+        val timestampMs = (location.timestamp.timeIntervalSince1970 * 1000.0).toLong()
+            .takeIf { it > 0L } ?: currentTimeMillis()
         listener.onPoint(
             RoutePoint(
-                lat = location.coordinate.latitude,
-                lon = location.coordinate.longitude,
+                lat = lat,
+                lon = lon,
                 phase = phaseProvider(),
-                timestampMs = currentTimeMillis(),
+                timestampMs = timestampMs,
+                accuracyMeters = location.horizontalAccuracy.takeIf { it >= 0.0 }?.toFloat(),
+                speedMps = location.speed.takeIf { it >= 0.0 }?.toFloat(),
             ),
         )
     }
@@ -104,7 +116,7 @@ actual class LocationTracker actual constructor() {
         delegate = iosDelegate
         manager.delegate = iosDelegate
         manager.desiredAccuracy = kCLLocationAccuracyBest
-        manager.distanceFilter = 2.0
+        manager.distanceFilter = kCLDistanceFilterNone
         manager.allowsBackgroundLocationUpdates = true
         manager.pausesLocationUpdatesAutomatically = false
         manager.requestWhenInUseAuthorization()
@@ -128,7 +140,7 @@ actual fun shareWorkout(title: String, text: String, imagePng: ByteArray?) {
     if (imagePng != null) {
         val path = NSTemporaryDirectory() + "biobeat-workout.png"
         imagePng.usePinned { pinned ->
-            val data = platform.Foundation.NSData.create(bytes = pinned.addressOf(0), length = imagePng.size.toULong())
+            val data = NSData.create(bytes = pinned.addressOf(0), length = imagePng.size.toULong())
             data.writeToFile(path, atomically = true)
         }
         items += NSURL.fileURLWithPath(path)
@@ -136,6 +148,11 @@ actual fun shareWorkout(title: String, text: String, imagePng: ByteArray?) {
     val controller = UIActivityViewController(activityItems = items, applicationActivities = null)
     val root = UIApplication.sharedApplication.keyWindow?.rootViewController
     root?.presentViewController(controller, animated = true, completion = null)
+}
+
+actual fun openUrl(url: String) {
+    val nsUrl = NSURL.URLWithString(url) ?: return
+    UIApplication.sharedApplication.openURL(nsUrl)
 }
 
 actual fun randomId(): String = NSUUID().UUIDString()

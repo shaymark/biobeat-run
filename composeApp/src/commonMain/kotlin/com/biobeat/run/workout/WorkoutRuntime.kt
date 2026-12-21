@@ -56,8 +56,6 @@ class WorkoutRuntime(
     private var outdoor = true
     private var startedAt = 0L
     private var lastPhase: IntervalPhase? = null
-    private var lastPoint: RoutePoint? = null
-    private var lastPointAt = 0L
     private var halfwaySpoken = false
     private var lastSpokenPace = false
 
@@ -88,6 +86,7 @@ class WorkoutRuntime(
             while (isActive) {
                 delay(1000)
                 val eng = engine ?: break
+                tracker.tick(currentTimeMillis())
                 if (!eng.snapshot().paused && !eng.snapshot().completed) {
                     val before = eng.snapshot()
                     val after = eng.tick()
@@ -101,12 +100,15 @@ class WorkoutRuntime(
                         voice.speak("כל הכבוד! סיימתם את האימון.")
                         voice.beep()
                         voice.vibrate()
+                        tracker.tick(currentTimeMillis())
                         publish("אימון הושלם!")
                         stopSensors()
                         break
                     }
                     publish(null)
                     updateWorkoutKeepAlive("${phaseLabelHe(after.phase)} · ${formatDuration(after.remainingSec)}")
+                } else if (eng.snapshot().paused) {
+                    publish(_state.value?.encouragement)
                 }
             }
         }
@@ -179,17 +181,8 @@ class WorkoutRuntime(
 
     private fun onLocation(point: RoutePoint) {
         tracker.addPoint(point)
-        val now = point.timestampMs
-        val prev = lastPoint
-        var current = 0.0
-        if (prev != null && now > lastPointAt) {
-            val meters = com.biobeat.run.domain.GpsMath.haversineMeters(prev.lat, prev.lon, point.lat, point.lon)
-            val hours = (now - lastPointAt) / 3_600_000.0
-            if (hours > 0) current = (meters / 1000.0) / hours
-        }
-        lastPoint = point
-        lastPointAt = now
-        publish(null, current)
+        tracker.tick(point.timestampMs)
+        publish(null)
     }
 
     private fun maybeEncourage(before: IntervalSnapshot, after: IntervalSnapshot) {
@@ -226,7 +219,7 @@ class WorkoutRuntime(
         voice.vibrate()
     }
 
-    private fun publish(encouragement: String?, currentSpeed: Double = _state.value?.currentSpeedKmh ?: 0.0) {
+    private fun publish(encouragement: String?) {
         val def = definition ?: return
         val snap = engine?.snapshot() ?: return
         _state.value = LiveWorkoutState(
@@ -236,7 +229,7 @@ class WorkoutRuntime(
             totalDistanceMeters = tracker.totalDistanceMeters,
             runDistanceMeters = tracker.runDistanceMeters,
             walkDistanceMeters = tracker.walkDistanceMeters,
-            currentSpeedKmh = currentSpeed,
+            currentSpeedKmh = tracker.currentSpeedKmh,
             avgRunKmh = tracker.runStats().kmh,
             avgWalkKmh = tracker.walkStats().kmh,
             encouragement = encouragement ?: _state.value?.encouragement,

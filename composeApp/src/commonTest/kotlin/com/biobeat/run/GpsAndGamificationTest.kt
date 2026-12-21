@@ -10,6 +10,7 @@ import com.biobeat.run.domain.RoutePoint
 import com.biobeat.run.domain.SpeedStats
 import com.biobeat.run.domain.WorkoutKind
 import kotlin.math.abs
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -25,15 +26,24 @@ class GpsAndGamificationTest {
     @Test
     fun separateRunAndWalkDistanceAndSpeed() {
         val tracker = LiveDistanceTracker()
-        tracker.addPoint(RoutePoint(32.0853, 34.7818, IntervalPhase.RUN, 0))
-        tracker.addPoint(RoutePoint(32.0857, 34.7818, IntervalPhase.RUN, 1000))
-        tracker.addPoint(RoutePoint(32.0861, 34.7818, IntervalPhase.RUN, 2000))
-        tracker.addPoint(RoutePoint(32.0861, 34.7822, IntervalPhase.WALK, 3000))
-        tracker.addPoint(RoutePoint(32.0861, 34.7826, IntervalPhase.WALK, 4000))
+        // ~3.3 m/s running, then ~1.3 m/s walking — realistic local hops under 28 km/h
+        var t = 0L
+        var lat = 32.0853
+        repeat(16) {
+            tracker.addPoint(RoutePoint(lat, 34.7818, IntervalPhase.RUN, t, accuracyMeters = 6f, speedMps = 3.3f))
+            lat += 0.000030
+            t += 1000
+        }
+        var lon = 34.7818
+        repeat(20) {
+            tracker.addPoint(RoutePoint(lat, lon, IntervalPhase.WALK, t, accuracyMeters = 6f, speedMps = 1.4f))
+            lon += 0.000014
+            t += 1000
+        }
         tracker.addPhaseSeconds(IntervalPhase.RUN, 60)
         tracker.addPhaseSeconds(IntervalPhase.WALK, 90)
-        assertTrue(tracker.runDistanceMeters > 70)
-        assertTrue(tracker.walkDistanceMeters > 50)
+        assertTrue(tracker.runDistanceMeters > 35, "run meters ${tracker.runDistanceMeters}")
+        assertTrue(tracker.walkDistanceMeters > 20, "walk meters ${tracker.walkDistanceMeters}")
         val run = tracker.runStats()
         val walk = tracker.walkStats()
         assertTrue(run.kmh > walk.kmh)
@@ -41,6 +51,91 @@ class GpsAndGamificationTest {
         val stats = SpeedStats(1000.0, 360)
         assertEquals(10.0, stats.kmh, 0.01)
         assertEquals(6.0, stats.paceMinPerKm, 0.01)
+    }
+
+    @Test
+    fun stationaryGpsJitterStaysAtZeroSpeedAndDistance() {
+        val tracker = LiveDistanceTracker()
+        val rng = Random(7)
+        val baseLat = 32.0853
+        val baseLon = 34.7818
+        repeat(20) { i ->
+            val dLat = (rng.nextDouble() - 0.5) * 0.000036 // ~1–3 m noise
+            val dLon = (rng.nextDouble() - 0.5) * 0.000036
+            tracker.addPoint(
+                RoutePoint(
+                    lat = baseLat + dLat,
+                    lon = baseLon + dLon,
+                    phase = IntervalPhase.RUN,
+                    timestampMs = i * 1000L,
+                    accuracyMeters = 8f,
+                    speedMps = 0.4f,
+                ),
+            )
+            tracker.tick(i * 1000L)
+            assertEquals(0.0, tracker.currentSpeedKmh, 0.001, "tick $i speed ${tracker.currentSpeedKmh}")
+        }
+        assertTrue(tracker.totalDistanceMeters < 0.5, "jitter distance ${tracker.totalDistanceMeters}")
+        assertEquals(0.0, tracker.runDistanceMeters, 0.001)
+        assertEquals(0.0, tracker.walkDistanceMeters, 0.001)
+    }
+
+    @Test
+    fun runningThenStoppingReturnsToZeroWithinSixSeconds() {
+        val tracker = LiveDistanceTracker()
+        var lat = 32.0853
+        var t = 0L
+        repeat(12) {
+            tracker.addPoint(
+                RoutePoint(lat, 34.7818, IntervalPhase.RUN, t, accuracyMeters = 5f, speedMps = 3.2f),
+            )
+            lat += 0.000029
+            t += 1000
+        }
+        assertTrue(tracker.currentSpeedKmh > 6.0, "expected running speed, got ${tracker.currentSpeedKmh}")
+        assertTrue(tracker.totalDistanceMeters > 20.0)
+
+        val stopLat = lat
+        val rng = Random(11)
+        repeat(7) { i ->
+            val dLat = (rng.nextDouble() - 0.5) * 0.00003
+            val dLon = (rng.nextDouble() - 0.5) * 0.00003
+            tracker.addPoint(
+                RoutePoint(
+                    lat = stopLat + dLat,
+                    lon = 34.7818 + dLon,
+                    phase = IntervalPhase.RUN,
+                    timestampMs = t,
+                    accuracyMeters = 7f,
+                    speedMps = 0.2f,
+                ),
+            )
+            t += 1000
+        }
+        tracker.tick(t)
+        assertEquals(0.0, tracker.currentSpeedKmh, 0.001, "speed after stop ${tracker.currentSpeedKmh}")
+
+        val paused = LiveDistanceTracker()
+        lat = 32.0853
+        t = 0L
+        repeat(10) {
+            paused.addPoint(RoutePoint(lat, 34.7818, IntervalPhase.RUN, t, accuracyMeters = 5f, speedMps = 3.0f))
+            lat += 0.000028
+            t += 1000
+        }
+        assertTrue(paused.currentSpeedKmh > 5.0)
+        paused.tick(t + 7_000L)
+        assertEquals(0.0, paused.currentSpeedKmh, 0.001)
+    }
+
+    @Test
+    fun rejectsPoorAccuracyAndImpossibleJumps() {
+        val tracker = LiveDistanceTracker()
+        tracker.addPoint(RoutePoint(32.0853, 34.7818, IntervalPhase.RUN, 0, accuracyMeters = 6f))
+        assertTrue(!tracker.addPoint(RoutePoint(32.0853, 34.7818, IntervalPhase.RUN, 1000, accuracyMeters = 40f)))
+        assertTrue(!tracker.addPoint(RoutePoint(32.0863, 34.7818, IntervalPhase.RUN, 2000, accuracyMeters = 6f)))
+        assertEquals(1, tracker.route.size)
+        assertEquals(0.0, tracker.totalDistanceMeters, 0.001)
     }
 
     @Test

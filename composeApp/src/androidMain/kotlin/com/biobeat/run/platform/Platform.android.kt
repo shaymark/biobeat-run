@@ -3,6 +3,7 @@ package com.biobeat.run.platform
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -97,6 +98,8 @@ actual class LocationTracker actual constructor() {
                         lon = location.longitude,
                         phase = phaseProvider(),
                         timestampMs = location.time.takeIf { it > 0 } ?: System.currentTimeMillis(),
+                        accuracyMeters = if (location.hasAccuracy()) location.accuracy else null,
+                        speedMps = if (location.hasSpeed()) location.speed else null,
                     ),
                 )
             }
@@ -113,7 +116,7 @@ actual class LocationTracker actual constructor() {
             else -> LocationManager.GPS_PROVIDER
         }
         runCatching {
-            manager.requestLocationUpdates(provider, 1000L, 1f, androidListener)
+            manager.requestLocationUpdates(provider, 1000L, 0f, androidListener)
         }
     }
 
@@ -154,6 +157,11 @@ actual fun shareWorkout(title: String, text: String, imagePng: ByteArray?) {
         }
     }
     context.startActivity(Intent.createChooser(intent, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+actual fun openUrl(url: String) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    BiobeatApp.instance.startActivity(intent)
 }
 
 actual fun randomId(): String = UUID.randomUUID().toString()

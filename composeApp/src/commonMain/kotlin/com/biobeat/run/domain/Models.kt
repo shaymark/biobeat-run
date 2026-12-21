@@ -94,6 +94,8 @@ data class RoutePoint(
     val lon: Double,
     val phase: IntervalPhase,
     val timestampMs: Long,
+    val accuracyMeters: Float? = null,
+    val speedMps: Float? = null,
 )
 
 @Serializable

@@ -3,11 +3,19 @@ package com.biobeat.run.domain
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 object GpsMath {
     private const val EARTH_RADIUS_M = 6_371_000.0
+    const val MAX_ACCURACY_METERS = 25f
+    const val MAX_PLAUSIBLE_KMH = 28.0
+    const val WINDOW_MS = 6_000L
+    const val WINDOW_KEEP_MS = 8_000L
+    const val STATIONARY_DISPLACEMENT_M = 6.0
+    const val STATIONARY_SPEED_KMH = 1.2
+    const val STALE_MOVEMENT_MS = 6_000L
 
     fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
         val dLat = (lat2 - lat1).toRadians()
@@ -19,6 +27,11 @@ object GpsMath {
         return EARTH_RADIUS_M * c
     }
 
+    fun speedKmh(meters: Double, dtMs: Long): Double {
+        if (dtMs <= 0L) return 0.0
+        return (meters / 1000.0) / (dtMs / 3_600_000.0)
+    }
+
     fun accumulate(route: List<RoutePoint>): DistanceBreakdown {
         if (route.size < 2) return DistanceBreakdown()
         var run = 0.0
@@ -28,7 +41,8 @@ object GpsMath {
             val prev = route[i - 1]
             val next = route[i]
             val meters = haversineMeters(prev.lat, prev.lon, next.lat, next.lon)
-            if (meters > 80) continue // ignore GPS jumps
+            val dt = (next.timestampMs - prev.timestampMs).coerceAtLeast(1L)
+            if (meters > 80 || speedKmh(meters, dt) > MAX_PLAUSIBLE_KMH) continue
             total += meters
             when (next.phase) {
                 IntervalPhase.RUN, IntervalPhase.FREE_RUN -> run += meters
@@ -49,6 +63,7 @@ data class DistanceBreakdown(
 
 class LiveDistanceTracker {
     private val points = mutableListOf<RoutePoint>()
+    private val window = ArrayDeque<RoutePoint>()
     var runDistanceMeters: Double = 0.0
         private set
     var walkDistanceMeters: Double = 0.0
@@ -59,15 +74,32 @@ class LiveDistanceTracker {
         private set
     var walkDurationSec: Int = 0
         private set
+    var currentSpeedKmh: Double = 0.0
+        private set
+
+    private var lastMovementAtMs: Long = 0L
 
     val route: List<RoutePoint> get() = points.toList()
 
-    fun addPoint(point: RoutePoint) {
+    fun addPoint(point: RoutePoint): Boolean {
+        if (point.accuracyMeters != null && point.accuracyMeters > GpsMath.MAX_ACCURACY_METERS) {
+            return false
+        }
         val last = points.lastOrNull()
-        points += point
         if (last != null) {
+            val dt = (point.timestampMs - last.timestampMs).coerceAtLeast(1L)
+            val hop = GpsMath.haversineMeters(last.lat, last.lon, point.lat, point.lon)
+            if (GpsMath.speedKmh(hop, dt) > GpsMath.MAX_PLAUSIBLE_KMH) {
+                return false
+            }
+        }
+        points += point
+        window.addLast(point)
+        trimWindow(point.timestampMs)
+        val moving = recomputeSpeed(point.timestampMs)
+        if (moving && last != null) {
             val meters = GpsMath.haversineMeters(last.lat, last.lon, point.lat, point.lon)
-            if (meters <= 80) {
+            if (meters > 0.0) {
                 totalDistanceMeters += meters
                 when (point.phase) {
                     IntervalPhase.RUN, IntervalPhase.FREE_RUN -> runDistanceMeters += meters
@@ -75,6 +107,16 @@ class LiveDistanceTracker {
                 }
             }
         }
+        return true
+    }
+
+    fun tick(nowMs: Long) {
+        trimWindow(nowMs)
+        if (lastMovementAtMs == 0L || nowMs - lastMovementAtMs > GpsMath.STALE_MOVEMENT_MS) {
+            currentSpeedKmh = 0.0
+            return
+        }
+        recomputeSpeed(nowMs)
     }
 
     fun addPhaseSeconds(phase: IntervalPhase, seconds: Int) {
@@ -92,4 +134,53 @@ class LiveDistanceTracker {
 
     fun runStats(): SpeedStats = SpeedStats(runDistanceMeters, runDurationSec)
     fun walkStats(): SpeedStats = SpeedStats(walkDistanceMeters, walkDurationSec)
+
+    private fun trimWindow(nowMs: Long) {
+        while (window.size > 1 && nowMs - window.first().timestampMs > GpsMath.WINDOW_KEEP_MS) {
+            window.removeFirst()
+        }
+        while (window.size > 2 && nowMs - window.first().timestampMs > GpsMath.WINDOW_MS &&
+            nowMs - window.elementAt(1).timestampMs >= GpsMath.WINDOW_MS - 1_000L
+        ) {
+            window.removeFirst()
+        }
+    }
+
+    private fun recomputeSpeed(nowMs: Long): Boolean {
+        if (window.size < 2) {
+            currentSpeedKmh = 0.0
+            return false
+        }
+        val first = window.first()
+        val last = window.last()
+        val durationMs = (last.timestampMs - first.timestampMs).coerceAtLeast(1L)
+        val net = GpsMath.haversineMeters(first.lat, first.lon, last.lat, last.lon)
+        var path = 0.0
+        for (i in 1 until window.size) {
+            val a = window.elementAt(i - 1)
+            val b = window.elementAt(i)
+            path += GpsMath.haversineMeters(a.lat, a.lon, b.lat, b.lon)
+        }
+        val accuracy = last.accuracyMeters ?: first.accuracyMeters
+        val accuracyGate = accuracy?.let { 0.5 * it } ?: 0.0
+        val rollingKmh = GpsMath.speedKmh(path, durationMs)
+        val netKmh = GpsMath.speedKmh(net, durationMs)
+        val dopplerKmh = last.speedMps?.takeIf { it >= 0f }?.times(3.6)?.toDouble()
+        val blended = when {
+            dopplerKmh != null && dopplerKmh >= GpsMath.STATIONARY_SPEED_KMH ->
+                0.55 * rollingKmh + 0.45 * dopplerKmh
+            else -> rollingKmh
+        }
+        val stationary = net < GpsMath.STATIONARY_DISPLACEMENT_M ||
+            (accuracy != null && net < accuracyGate) ||
+            blended < GpsMath.STATIONARY_SPEED_KMH ||
+            netKmh < GpsMath.STATIONARY_SPEED_KMH
+        if (stationary) {
+            currentSpeedKmh = 0.0
+            return false
+        }
+        currentSpeedKmh = blended.coerceAtLeast(0.0)
+        lastMovementAtMs = max(nowMs, last.timestampMs)
+        return true
+    }
 }
