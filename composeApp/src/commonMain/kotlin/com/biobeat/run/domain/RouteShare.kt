@@ -89,7 +89,8 @@ val DarkRouteSharePalette = RouteSharePalette(
 )
 
 object RouteShareGeometry {
-    const val DEFAULT_MIN_SPAN = 0.0003
+    /** ~72m. Short and stationary routes stay readable without hyper-zooming the map. */
+    const val DEFAULT_MIN_SPAN = 0.00065
 
     fun project(
         route: List<RoutePoint>,
