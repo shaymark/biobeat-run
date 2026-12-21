@@ -37,4 +37,7 @@ expect fun openUrl(url: String)
 @androidx.compose.runtime.Composable
 expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 
+@androidx.compose.runtime.Composable
+expect fun ApplySystemBars(isDarkTheme: Boolean, headerIsDark: Boolean, followSystem: Boolean)
+
 expect fun randomId(): String

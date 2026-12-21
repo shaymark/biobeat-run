@@ -87,11 +87,14 @@ private sealed class Overlay {
 
 @Composable
 fun BiobeatRunApp() {
-    BiobeatTheme {
-        val repo = remember { AppRepository() }
+    val repo = remember { AppRepository() }
+    val persisted by repo.state.collectAsState()
+    BiobeatTheme(
+        themeMode = persisted.themeMode,
+        onThemeModeChange = { repo.setThemeMode(it) },
+    ) {
         val scope = rememberCoroutineScope()
         val runtime = remember { WorkoutRuntime(scope) }
-        val persisted by repo.state.collectAsState()
         var tab by remember { mutableStateOf(Tab.HOME) }
         var overlay by remember { mutableStateOf<Overlay>(Overlay.None) }
         var social by remember { mutableStateOf(persisted.cachedLeaderboard) }
@@ -120,6 +123,8 @@ fun BiobeatRunApp() {
         if (profile?.hasVerifiedEmail != true) {
             EmailAuthScreen(
                 existingEmailHint = profile?.email,
+                themeMode = persisted.themeMode,
+                onThemeModeChange = { repo.setThemeMode(it) },
                 onRequestCode = { email -> repo.requestAuthCode(email) },
                 onVerifyCode = { email, code -> repo.verifyAuthCode(email, code) },
             )
@@ -129,6 +134,8 @@ fun BiobeatRunApp() {
             ProfileEditorScreen(
                 profile = profile,
                 editing = false,
+                themeMode = persisted.themeMode,
+                onThemeModeChange = { repo.setThemeMode(it) },
                 onSave = { name, department, emoji, color ->
                     repo.updateRemoteProfile(name, department, emoji, color)
                 },
@@ -171,7 +178,7 @@ fun BiobeatRunApp() {
         if (confirmLeaveWorkout) {
             AlertDialog(
                 onDismissRequest = { confirmLeaveWorkout = false },
-                title = { Text("לצאת מהאימון?", color = NavyDeep, fontWeight = FontWeight.Bold) },
+                title = { Text("לצאת מהאימון?", color = biobeatColors().onBackground, fontWeight = FontWeight.Bold) },
                 text = { Text("האימון ייעצר ולא יישמר.", color = TextMuted) },
                 confirmButton = {
                     TextButton(onClick = {
@@ -309,6 +316,8 @@ fun BiobeatRunApp() {
             Overlay.EditProfile -> ProfileEditorScreen(
                 profile = profile,
                 editing = true,
+                themeMode = persisted.themeMode,
+                onThemeModeChange = { repo.setThemeMode(it) },
                 onBack = { overlay = Overlay.None },
                 onSave = { name, department, emoji, color ->
                     val error = repo.updateRemoteProfile(name, department, emoji, color)
@@ -385,7 +394,7 @@ private fun HomeScreen(
             TrainingPlan.PROGRAM_SUBTITLE,
             profile = profile,
             onProfile = onEditProfile,
-            applyStatusBarInset = false,
+            applyStatusBarInset = true,
         )
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             MarathonHeroCard(days, TrainingPlan.SLOGAN)
@@ -426,17 +435,17 @@ private fun PlanScreen(
             TrainingPlan.PROGRAM_TITLE,
             profile = profile,
             onProfile = onEditProfile,
-            applyStatusBarInset = false,
+            applyStatusBarInset = true,
         )
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("שלושה אימונים בשבוע · חימום ושחרור 5 דק'", color = TextMuted)
             TrainingPlan.weeks.forEach { week ->
                 IceCard {
-                    Text("שבוע ${week.number}", fontWeight = FontWeight.Bold, color = NavyDeep, fontSize = 18.sp)
+                    Text("שבוע ${week.number}", fontWeight = FontWeight.Bold, color = biobeatColors().onBackground, fontSize = 18.sp)
                     Text(week.datesHe, color = TextMuted, fontSize = 14.sp)
                     week.noteHe?.let {
                         Spacer(Modifier.height(4.dp))
-                        Text(it, color = NavyDeep, fontWeight = FontWeight.Bold)
+                        Text(it, color = biobeatColors().onBackground, fontWeight = FontWeight.Bold)
                     }
                     TrainingPlan.weekWorkouts(week.number).forEach { workout ->
                         val done = workout.id in completedIds
@@ -447,7 +456,7 @@ private fun PlanScreen(
                                 .clickable { onStart(workout) }
                                 .padding(vertical = 4.dp),
                         ) {
-                            Text((if (done) "✓ " else "") + workout.titleHe, fontWeight = FontWeight.Bold, color = NavyDeep)
+                            Text((if (done) "✓ " else "") + workout.titleHe, fontWeight = FontWeight.Bold, color = biobeatColors().onBackground)
                             Text(workout.subtitleHe.ifBlank { workout.notesHe }, color = TextMuted, fontSize = 13.sp)
                         }
                     }
@@ -498,22 +507,22 @@ private fun StartWorkoutScreen(
                 }
                 if (workout.kind != WorkoutKind.FREE_RUN) {
                     IceCard {
-                        Text("אינטרוולים", fontWeight = FontWeight.Bold, color = NavyDeep)
+                        Text("אינטרוולים", fontWeight = FontWeight.Bold, color = biobeatColors().onBackground)
                         workout.buildIntervals(warmup).forEach { spec ->
                             Spacer(Modifier.height(8.dp))
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(phaseLabelHe(spec.phase), fontWeight = FontWeight.Bold, color = NavyDeep)
+                                Text(phaseLabelHe(spec.phase), fontWeight = FontWeight.Bold, color = biobeatColors().onBackground)
                                 Text(formatDuration(spec.durationSec), color = TextMuted)
                             }
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("חימום ושחרור 5 דק'", modifier = Modifier.weight(1f), color = NavyDeep)
+                        Text("חימום ושחרור 5 דק'", modifier = Modifier.weight(1f), color = biobeatColors().onBackground)
                         Switch(warmup, { warmup = it })
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (outdoor) "מצב חוץ · GPS" else "מסילה / פנים", modifier = Modifier.weight(1f), color = NavyDeep)
+                    Text(if (outdoor) "מצב חוץ · GPS" else "מסילה / פנים", modifier = Modifier.weight(1f), color = biobeatColors().onBackground)
                     Switch(outdoor, onOutdoor)
                 }
                 PrimaryButton("התחל אימון") { onStart(warmup) }
@@ -571,7 +580,7 @@ private fun LiveWorkoutScreen(
                     avgPace = formatFreeRunPace(state.totalDistanceMeters, elapsedSec),
                 )
                 state.encouragement?.let {
-                    Text(it, color = NavyDeep, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
+                    Text(it, color = biobeatColors().onBackground, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
                 }
             }
             Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
@@ -627,8 +636,8 @@ private fun SummaryScreen(
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (newBadges.isNotEmpty()) {
                     IceCard {
-                        Text("כל הכבוד! הישגים חדשים", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = NavyDeep)
-                        newBadges.mapNotNull { Badges.byId(it) }.forEach { Text("${it.emoji} ${it.titleHe}", color = NavyDeep) }
+                        Text("כל הכבוד! הישגים חדשים", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = biobeatColors().onBackground)
+                        newBadges.mapNotNull { Badges.byId(it) }.forEach { Text("${it.emoji} ${it.titleHe}", color = biobeatColors().onBackground) }
                     }
                 }
                 var tiles by remember(workout.id) { mutableStateOf<List<OsmTile>>(emptyList()) }
@@ -648,7 +657,7 @@ private fun SummaryScreen(
                         KeyValueRow("מהירות ריצה ממוצעת", "${formatKmh(run.kmh)} · ${formatPace(run.paceMinPerKm)}")
                         KeyValueRow("מהירות הליכה ממוצעת", "${formatKmh(walk.kmh)} · ${formatPace(walk.paceMinPerKm)}")
                         Spacer(Modifier.height(8.dp))
-                        Text("ריצה מול הליכה", color = NavyDeep)
+                        Text("ריצה מול הליכה", color = biobeatColors().onBackground)
                         LinearProgressIndicator(
                             progress = { (workout.runDistanceMeters / total).toFloat() },
                             modifier = Modifier.fillMaxWidth().height(8.dp),
@@ -688,7 +697,7 @@ private fun HistoryScreen(
             "${workouts.size} אימונים שמורים",
             profile = profile,
             onProfile = onEditProfile,
-            applyStatusBarInset = false,
+            applyStatusBarInset = true,
         )
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (workouts.isEmpty()) Text("עדיין אין אימונים. האימון הראשון מחכה לכם!", color = TextMuted)
@@ -720,7 +729,7 @@ private fun SocialScreen(
             "Walk the Talk",
             profile = profile,
             onProfile = onEditProfile,
-            applyStatusBarInset = false,
+            applyStatusBarInset = true,
         )
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -768,7 +777,7 @@ private fun LeaderboardPane(members: List<LeaderboardMember>, sort: String, onSo
     )
     ranked.drop(3).forEachIndexed { index, member ->
         IceCard {
-            Text("${index + 4}. ${member.name} · ${member.planAdherencePct}% תוכנית · רצף ${member.streak}", color = NavyDeep)
+            Text("${index + 4}. ${member.name} · ${member.planAdherencePct}% תוכנית · רצף ${member.streak}", color = biobeatColors().onBackground)
         }
     }
 }
@@ -781,7 +790,7 @@ private fun MembersPane(members: List<LeaderboardMember>) {
                 AvatarBubble(member.avatarEmoji, member.avatarColor)
                 Spacer(Modifier.width(10.dp))
                 Column {
-                    Text(member.name, fontWeight = FontWeight.Bold, color = NavyDeep)
+                    Text(member.name, fontWeight = FontWeight.Bold, color = biobeatColors().onBackground)
                     Text("${member.department.ifBlank { "ביוביט" }} · ${member.totalWorkouts} אימונים · ${member.planAdherencePct}% · ${member.totalKm} ק\"מ", color = TextMuted, fontSize = 13.sp)
                     member.lastWorkoutTitle?.let { Text("אחרון: $it", color = Cyan, fontSize = 12.sp) }
                 }
@@ -794,8 +803,8 @@ private fun MembersPane(members: List<LeaderboardMember>) {
 private fun FeedPane(feed: List<FeedItem>, onKudos: (String) -> Unit) {
     feed.forEach { item ->
         IceCard {
-            Text("${item.avatarEmoji} ${item.userName}", fontWeight = FontWeight.Bold, color = NavyDeep)
-            Text(item.titleHe, color = NavyDeep)
+            Text("${item.avatarEmoji} ${item.userName}", fontWeight = FontWeight.Bold, color = biobeatColors().onBackground)
+            Text(item.titleHe, color = biobeatColors().onBackground)
             Text("${item.distanceKm} ק\"מ · ריצה ${item.avgRunKmh} קמ\"ש · הליכה ${item.avgWalkKmh} קמ\"ש", color = TextMuted, fontSize = 13.sp)
             TextButton(onClick = { onKudos(item.workoutId) }) { Text("עידוד · ${item.kudosCount}", color = Cyan) }
         }
@@ -822,7 +831,7 @@ private fun CustomWorkoutScreen(onBack: () -> Unit, onSave: (CustomWorkoutDraft,
                 MinuteSlider("חזרות", repeats, 1, 12) { repeats = it }
                 MinuteSlider("שחרור", cooldown) { cooldown = it }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("שתף כאימון צוות", modifier = Modifier.weight(1f), color = NavyDeep)
+                    Text("שתף כאימון צוות", modifier = Modifier.weight(1f), color = biobeatColors().onBackground)
                     Switch(publish, { publish = it })
                 }
                 PrimaryButton("שמירה והתחלה") {
@@ -835,7 +844,7 @@ private fun CustomWorkoutScreen(onBack: () -> Unit, onSave: (CustomWorkoutDraft,
 
 @Composable
 private fun MinuteSlider(label: String, value: Int, min: Int = 0, max: Int = 20, onChange: (Int) -> Unit) {
-    Text("$label: $value", color = NavyDeep)
+    Text("$label: $value", color = biobeatColors().onBackground)
     Slider(value.toFloat(), { onChange(it.toInt()) }, valueRange = min.toFloat()..max.toFloat(), steps = (max - min - 1).coerceAtLeast(0))
 }
 
@@ -846,7 +855,7 @@ private fun TipsScreen(onBack: () -> Unit) {
             NavyHeader("טיפים לאימון", "מתוך תוכנית Walk the Talk", onBack = onBack)
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 TrainingPlan.tipsHe.forEach { tip ->
-                    IceCard { Text(tip, color = NavyDeep) }
+                    IceCard { Text(tip, color = biobeatColors().onBackground) }
                 }
             }
         }
