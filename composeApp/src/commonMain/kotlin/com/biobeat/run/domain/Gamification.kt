@@ -5,20 +5,25 @@ data class Badge(
     val titleHe: String,
     val descriptionHe: String,
     val emoji: String,
-)
+    val titleEn: String = "",
+    val descriptionEn: String = "",
+) {
+    fun title(hebrew: Boolean): String = if (hebrew) titleHe else titleEn.ifBlank { titleHe }
+    fun description(hebrew: Boolean): String = if (hebrew) descriptionHe else descriptionEn.ifBlank { descriptionHe }
+}
 
 object Badges {
     val all: List<Badge> = listOf(
-        Badge("first_workout", "אימון ראשון", "השלמתם את האימון הראשון באפליקציה", "🎉"),
-        Badge("first_week", "שבוע ראשון הושלם", "סיימתם את שלושת אימוני השבוע הראשון", "📅"),
-        Badge("perfect_week", "שבוע מושלם 3/3", "השלמתם את כל שלושת האימונים של שבוע בתוכנית", "⭐"),
-        Badge("streak_3", "רצף 3 אימונים", "שלושה אימונים ברצף בלי לדלג", "🔥"),
-        Badge("outdoor", "רץ בחוץ", "השלמתם אימון במצב GPS בחוץ", "🌳"),
-        Badge("km_10", "10 ק\"מ מצטברים", "צברתם 10 קילומטרים בכל האימונים", "🏅"),
-        Badge("km_25", "25 ק\"מ מצטברים", "צברתם 25 קילומטרים בכל האימונים", "🏆"),
-        Badge("assessment", "הערכת מצב 15 דק'", "השלמתם את ריצת הערכת המצב של שבוע 5", "⏱️"),
-        Badge("creator", "יוצר אימונים", "יצרתם אימון מותאם אישית", "🛠️"),
-        Badge("kudos", "מפרגן לצוות", "שלחתם עידוד לחבר צוות", "👏"),
+        Badge("first_workout", "אימון ראשון", "השלמתם את האימון הראשון באפליקציה", "🎉", "First workout", "You completed your first workout in the app"),
+        Badge("first_week", "שבוע ראשון הושלם", "סיימתם את שלושת אימוני השבוע הראשון", "📅", "First week complete", "You finished all three workouts of week 1"),
+        Badge("perfect_week", "שבוע מושלם 3/3", "השלמתם את כל שלושת האימונים של שבוע בתוכנית", "⭐", "Perfect week 3/3", "You completed all three workouts of a plan week"),
+        Badge("streak_3", "רצף 3 אימונים", "שלושה אימונים ברצף בלי לדלג", "🔥", "3-workout streak", "Three workouts in a row without skipping"),
+        Badge("outdoor", "רץ בחוץ", "השלמתם אימון במצב GPS בחוץ", "🌳", "Outdoor runner", "You completed an outdoor GPS workout"),
+        Badge("km_10", "10 ק\"מ מצטברים", "צברתם 10 קילומטרים בכל האימונים", "🏅", "10 km total", "You accumulated 10 kilometers across all workouts"),
+        Badge("km_25", "25 ק\"מ מצטברים", "צברתם 25 קילומטרים בכל האימונים", "🏆", "25 km total", "You accumulated 25 kilometers across all workouts"),
+        Badge("assessment", "הערכת מצב 15 דק'", "השלמתם את ריצת הערכת המצב של שבוע 5", "⏱️", "15 min assessment", "You completed the week 5 assessment run"),
+        Badge("creator", "יוצר אימונים", "יצרתם אימון מותאם אישית", "🛠️", "Workout creator", "You created a custom workout"),
+        Badge("kudos", "מפרגן לצוות", "שלחתם עידוד לחבר צוות", "👏", "Team cheerleader", "You sent encouragement to a teammate"),
     )
 
     fun byId(id: String): Badge? = all.find { it.id == id }

@@ -63,7 +63,7 @@ fun RemoteWorkout.toCompletedWorkout(): CompletedWorkout? {
     return CompletedWorkout(
         id = local,
         definitionId = definition,
-        titleHe = titleHe?.takeIf { it.isNotBlank() } ?: title?.takeIf { it.isNotBlank() } ?: "אימון",
+        titleHe = titleHe?.takeIf { it.isNotBlank() } ?: title?.takeIf { it.isNotBlank() } ?: "Workout",
         kind = kindEnum,
         startedAtMs = start,
         endedAtMs = end,

@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.biobeat.run.domain.AppLanguage
 import com.biobeat.run.domain.AuthValidation
 import com.biobeat.run.domain.Avatars
 import com.biobeat.run.domain.ThemeMode
@@ -64,9 +65,13 @@ fun EmailAuthScreen(
     existingEmailHint: String? = null,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onThemeModeChange: (ThemeMode) -> Unit = {},
+    appLanguage: AppLanguage = AppLanguage.SYSTEM,
+    onAppLanguageChange: (AppLanguage) -> Unit = {},
     onRequestCode: suspend (String) -> String?,
     onVerifyCode: suspend (String, String) -> String?,
 ) {
+    val strings = appStrings()
+    val hebrew = strings.isHebrew
     var step by remember { mutableStateOf(if (existingEmailHint.isNullOrBlank()) 0 else 0) }
     var email by remember { mutableStateOf(existingEmailHint.orEmpty()) }
     var code by remember { mutableStateOf("") }
@@ -93,7 +98,7 @@ fun EmailAuthScreen(
     }
 
     fun sendCode() {
-        val error = AuthValidation.emailErrorHe(email)
+        val error = AuthValidation.emailError(email, hebrew)
         emailError = error
         serverError = null
         if (error != null) return
@@ -116,8 +121,8 @@ fun EmailAuthScreen(
     AthleticScreen {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             NavyHeader(
-                title = if (step == 0) "כניסה לביוביט ראן" else "אימות קוד",
-                subtitle = TrainingPlan.SLOGAN,
+                title = if (step == 0) strings.loginTitle else strings.verifyTitle,
+                subtitle = TrainingPlan.slogan(hebrew),
                 onBack = if (step == 1) {
                     {
                         step = 0
@@ -132,13 +137,13 @@ fun EmailAuthScreen(
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 BiobeatLogo(size = 72.dp)
                 if (step == 0) {
-                    Text("אימות אימייל ארגוני", color = biobeatColors().onBackground, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                    Text(strings.corporateEmailTitle, color = biobeatColors().onBackground, fontWeight = FontWeight.Bold, fontSize = 22.sp)
                     Text(
-                        "הכניסה מותרת לעובדי ביוביט בלבד (@bio-beat.com)",
+                        strings.corporateOnly,
                         color = TextMuted,
                     )
                     Text(
-                        "אם כבר השתמשתם באפליקציה, הפרופיל והאימונים ישוחזרו אחרי האימות.",
+                        strings.restoreHint,
                         color = TextMuted,
                         fontSize = 14.sp,
                     )
@@ -151,7 +156,7 @@ fun EmailAuthScreen(
                                 serverError = null
                             },
                             placeholder = { Text("name@bio-beat.com") },
-                            label = { Text("אימייל") },
+                            label = { Text(strings.email) },
                             singleLine = true,
                             isError = emailError != null,
                             textStyle = ltrFieldStyle,
@@ -161,11 +166,12 @@ fun EmailAuthScreen(
                     }
                     emailError?.let { Text(it, color = StopRed, fontWeight = FontWeight.Bold) }
                     serverError?.let { Text(it, color = StopRed, fontWeight = FontWeight.Bold) }
-                    PrimaryButton("שלח קוד אימות", loading = sending, enabled = !sending) { sendCode() }
+                    PrimaryButton(strings.sendCode, loading = sending, enabled = !sending) { sendCode() }
+                    LanguageSelector(selected = appLanguage, onSelect = onAppLanguageChange)
                     ThemeModeSelector(selected = themeMode, onSelect = onThemeModeChange)
                 } else {
-                    Text("הזינו את הקוד שנשלח", color = biobeatColors().onBackground, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-                    Text("הקוד נשלח אל", color = TextMuted)
+                    Text(strings.enterSentCode, color = biobeatColors().onBackground, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                    Text(strings.codeSentTo, color = TextMuted)
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Text(email, color = biobeatColors().onBackground, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
@@ -174,7 +180,7 @@ fun EmailAuthScreen(
                         code = ""
                         codeError = null
                         serverError = null
-                    }) { Text("שינוי אימייל", color = Cyan) }
+                    }) { Text(strings.changeEmail, color = Cyan) }
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         OutlinedTextField(
                             value = code,
@@ -184,7 +190,7 @@ fun EmailAuthScreen(
                                 serverError = null
                             },
                             placeholder = { Text("123456") },
-                            label = { Text("קוד בן 6 ספרות") },
+                            label = { Text(strings.sixDigitCode) },
                             singleLine = true,
                             isError = codeError != null,
                             textStyle = ltrFieldStyle,
@@ -194,8 +200,8 @@ fun EmailAuthScreen(
                     }
                     codeError?.let { Text(it, color = StopRed, fontWeight = FontWeight.Bold) }
                     serverError?.let { Text(it, color = StopRed, fontWeight = FontWeight.Bold) }
-                    PrimaryButton("אמת והמשך", loading = verifying, enabled = !verifying) {
-                        val error = AuthValidation.otpErrorHe(code)
+                    PrimaryButton(strings.verifyAndContinue, loading = verifying, enabled = !verifying) {
+                        val error = AuthValidation.otpError(code, hebrew)
                         codeError = error
                         if (error != null) return@PrimaryButton
                         verifying = true
@@ -206,7 +212,7 @@ fun EmailAuthScreen(
                         }
                     }
                     SecondaryButton(
-                        text = if (cooldown > 0) "שלח קוד חדש ($cooldown)" else "שלח קוד חדש",
+                        text = if (cooldown > 0) strings.resendCodeIn(cooldown) else strings.resendCode,
                         enabled = cooldown == 0 && !sending,
                     ) {
                         sending = true
@@ -221,6 +227,8 @@ fun EmailAuthScreen(
                             }
                         }
                     }
+                    LanguageSelector(selected = appLanguage, onSelect = onAppLanguageChange)
+                    ThemeModeSelector(selected = themeMode, onSelect = onThemeModeChange)
                 }
             }
         }
@@ -233,9 +241,13 @@ fun ProfileEditorScreen(
     editing: Boolean,
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     onThemeModeChange: (ThemeMode) -> Unit = {},
+    appLanguage: AppLanguage = AppLanguage.SYSTEM,
+    onAppLanguageChange: (AppLanguage) -> Unit = {},
     onBack: (() -> Unit)? = null,
     onSave: suspend (String, String, String, String) -> String?,
 ) {
+    val strings = appStrings()
+    val hebrew = strings.isHebrew
     var name by remember { mutableStateOf(profile?.name.orEmpty()) }
     var department by remember { mutableStateOf(profile?.department.orEmpty()) }
     var emoji by remember {
@@ -254,21 +266,21 @@ fun ProfileEditorScreen(
     AthleticScreen {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             NavyHeader(
-                title = if (editing) "עריכת פרופיל" else "הגדרת פרופיל",
-                subtitle = TrainingPlan.SLOGAN,
+                title = if (editing) strings.editProfile else strings.setupProfile,
+                subtitle = TrainingPlan.slogan(hebrew),
                 onBack = onBack,
             )
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 BiobeatLogo(size = 72.dp)
                 Text(
-                    if (editing) "עדכנו את הפרטים שלכם" else "ברוכים הבאים לתוכנית 5 ק\"מ",
+                    if (editing) strings.updateYourDetails else strings.welcomeFiveK,
                     color = biobeatColors().onBackground,
                     fontWeight = FontWeight.Bold,
                     fontSize = 22.sp,
                 )
-                if (!editing) Text(TrainingPlan.welcomeHe, color = TextMuted)
+                if (!editing) Text(TrainingPlan.welcome(hebrew), color = TextMuted)
                 profile?.email?.takeIf { it.isNotBlank() }?.let { verified ->
-                    Text("אימייל מאומת", color = TextMuted, fontSize = 13.sp)
+                    Text(strings.verifiedEmail, color = TextMuted, fontSize = 13.sp)
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         OutlinedTextField(
                             value = verified,
@@ -281,23 +293,23 @@ fun ProfileEditorScreen(
                         )
                     }
                 }
-                OutlinedTextField(name, { name = it; error = null }, label = { Text("השם שלכם") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(name, { name = it; error = null }, label = { Text(strings.yourName) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(
                     department,
                     { department = it },
-                    label = { Text("מחלקה / צוות בביוביט (אופציונלי)") },
+                    label = { Text(strings.departmentOptional) },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text("בחרו אווטאר", fontWeight = FontWeight.Bold, color = biobeatColors().onBackground)
+                Text(strings.chooseAvatar, fontWeight = FontWeight.Bold, color = biobeatColors().onBackground)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     AvatarBubble(emoji, color, size = 48.dp)
-                    Text("האווטאר שנבחר", color = TextMuted, fontSize = 14.sp)
+                    Text(strings.selectedAvatar, color = TextMuted, fontSize = 14.sp)
                 }
                 AvatarPicker(selected = emoji, onSelect = { emoji = it })
-                Text("בחרו צבע", fontWeight = FontWeight.Bold, color = biobeatColors().onBackground)
+                Text(strings.chooseColor, fontWeight = FontWeight.Bold, color = biobeatColors().onBackground)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     colors.forEach { item ->
                         val selected = color == item
@@ -315,15 +327,16 @@ fun ProfileEditorScreen(
                         )
                     }
                 }
+                LanguageSelector(selected = appLanguage, onSelect = onAppLanguageChange)
                 ThemeModeSelector(selected = themeMode, onSelect = onThemeModeChange)
                 error?.let { Text(it, color = StopRed, fontWeight = FontWeight.Bold) }
                 PrimaryButton(
-                    text = if (editing) "שמור שינויים" else "יאללה, מתחילים",
+                    text = if (editing) strings.saveChanges else strings.letsStart,
                     loading = saving,
                     enabled = !saving,
                 ) {
                     if (name.isBlank()) {
-                        error = "נא להזין שם"
+                        error = strings.enterName
                         return@PrimaryButton
                     }
                     saving = true

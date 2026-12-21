@@ -1,5 +1,6 @@
 package com.biobeat.run.workout
 
+import com.biobeat.run.domain.AppLocale
 import com.biobeat.run.domain.CompletedWorkout
 import com.biobeat.run.domain.IntervalEngine
 import com.biobeat.run.domain.IntervalPhase
@@ -8,8 +9,9 @@ import com.biobeat.run.domain.LiveDistanceTracker
 import com.biobeat.run.domain.RoutePoint
 import com.biobeat.run.domain.WorkoutDefinition
 import com.biobeat.run.domain.WorkoutKind
+import com.biobeat.run.domain.displayTitle
 import com.biobeat.run.domain.formatDuration
-import com.biobeat.run.domain.phaseLabelHe
+import com.biobeat.run.domain.phaseLabel
 import com.biobeat.run.platform.LocationListener
 import com.biobeat.run.platform.LocationTracker
 import com.biobeat.run.platform.VoiceCoach
@@ -17,7 +19,9 @@ import com.biobeat.run.platform.currentTimeMillis
 import com.biobeat.run.platform.randomId
 import com.biobeat.run.platform.startWorkoutKeepAlive
 import com.biobeat.run.platform.stopWorkoutKeepAlive
+import com.biobeat.run.platform.systemLanguageCode
 import com.biobeat.run.platform.updateWorkoutKeepAlive
+import com.biobeat.run.ui.appStringsFor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -64,12 +68,12 @@ class WorkoutRuntime(
         this.definition = definition
         this.outdoor = outdoor
         this.startedAt = currentTimeMillis()
-        tracker = LiveDistanceTracker()
+        tracker = LiveDistanceTracker(workoutStartedAtMs = startedAt)
         engine = IntervalEngine(definition.buildIntervals(withWarmupCooldown && definition.kind != WorkoutKind.FREE_RUN))
         lastPhase = engine?.snapshot()?.phase
         halfwaySpoken = false
         lastSpokenPace = false
-        startWorkoutKeepAlive(definition.titleHe)
+        startWorkoutKeepAlive(definition.displayTitle(uiHebrew()))
         announcePhase(engine!!.snapshot())
         if (outdoor) {
             location.start(
@@ -101,12 +105,12 @@ class WorkoutRuntime(
                         voice.beep()
                         voice.vibrate()
                         tracker.tick(currentTimeMillis())
-                        publish("אימון הושלם!")
+                        publish(uiStrings().workoutComplete)
                         stopSensors()
                         break
                     }
                     publish(null)
-                    updateWorkoutKeepAlive("${phaseLabelHe(after.phase)} · ${after.displayTimerLabel}")
+                    updateWorkoutKeepAlive("${phaseLabel(after.phase, uiHebrew())} · ${after.displayTimerLabel}")
                 } else if (eng.snapshot().paused) {
                     publish(_state.value?.encouragement)
                 }
@@ -117,7 +121,7 @@ class WorkoutRuntime(
     fun pause() {
         engine?.pause()
         voice.speak("Workout paused.")
-        publish("מושהה")
+        publish(uiStrings().pausedStatus)
     }
 
     fun resume() {
@@ -134,7 +138,7 @@ class WorkoutRuntime(
             lastPhase = after.phase
         }
         if (after.completed) {
-            publish("אימון הושלם!")
+            publish(uiStrings().workoutComplete)
             stopSensors()
         } else {
             publish(null)
@@ -176,7 +180,7 @@ class WorkoutRuntime(
             week = def.week,
             day = def.day,
         )
-        publish("אימון הושלם!")
+        publish(uiStrings().workoutComplete)
         _state.value = _state.value?.copy(finished = true)
         return workout
     }
@@ -184,7 +188,7 @@ class WorkoutRuntime(
     fun currentRoute(): List<RoutePoint> = tracker.route
 
     private fun onLocation(point: RoutePoint) {
-        tracker.addPoint(point)
+        tracker.addPoint(point, receivedAtMs = currentTimeMillis())
         tracker.tick(point.timestampMs)
         publish(null)
     }
@@ -194,17 +198,17 @@ class WorkoutRuntime(
         if (!halfwaySpoken && total > 0 && after.totalElapsedSec >= total / 2) {
             halfwaySpoken = true
             voice.speak("Halfway there! Keep it up!")
-            publish("חצי מהאימון מאחוריכם!")
+            publish(uiStrings().halfwayEncouragement)
         }
         if (after.currentIndex == after.intervals.lastIndex && before.currentIndex != after.currentIndex) {
             voice.speak("Last interval! You got this!")
-            publish("האינטרוול האחרון!")
+            publish(uiStrings().lastIntervalEncouragement)
         }
         val run = tracker.runStats()
         if (!lastSpokenPace && run.kmh >= 7.0 && after.phase == IntervalPhase.RUN) {
             lastSpokenPace = true
             voice.speak("Strong steady pace. Keep it conversational.")
-            publish("קצב ריצה מצוין!")
+            publish(uiStrings().greatPaceEncouragement)
         }
     }
 
@@ -259,4 +263,8 @@ class WorkoutRuntime(
         stopInternal(clear = true)
         voice.shutdown()
     }
+
+    private fun uiHebrew(): Boolean = AppLocale.isHebrew(systemLanguageCode())
+
+    private fun uiStrings() = appStringsFor(AppLocale.resolved(systemLanguageCode()))
 }

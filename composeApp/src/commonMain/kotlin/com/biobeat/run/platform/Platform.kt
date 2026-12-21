@@ -6,6 +6,8 @@ import com.biobeat.run.domain.RouteShareImageSpec
 
 expect fun currentTimeMillis(): Long
 
+expect fun systemLanguageCode(): String
+
 expect class FileStore() {
     fun read(name: String): String?
     fun write(name: String, content: String)

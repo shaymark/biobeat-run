@@ -10,7 +10,11 @@ import kotlin.math.sqrt
 object GpsMath {
     private const val EARTH_RADIUS_M = 6_371_000.0
     const val MAX_ACCURACY_METERS = 25f
-    const val MAX_PLAUSIBLE_KMH = 28.0
+    const val MAX_PLAUSIBLE_MPS = 12.0
+    const val MAX_PLAUSIBLE_KMH = MAX_PLAUSIBLE_MPS * 3.6
+    const val MAX_FIX_AGE_MS = 10_000L
+    const val TINY_ELAPSED_MS = 400L
+    const val TINY_ELAPSED_JUMP_M = 12.0
     const val WINDOW_MS = 6_000L
     const val WINDOW_KEEP_MS = 8_000L
     const val STATIONARY_DISPLACEMENT_M = 6.0
@@ -32,6 +36,27 @@ object GpsMath {
         return (meters / 1000.0) / (dtMs / 3_600_000.0)
     }
 
+    fun speedMps(meters: Double, dtMs: Long): Double {
+        if (dtMs <= 0L) return 0.0
+        return meters / (dtMs / 1000.0)
+    }
+
+    fun isUsableAccuracy(accuracyMeters: Float?): Boolean {
+        val accuracy = accuracyMeters ?: return false
+        return accuracy > 0f && accuracy <= MAX_ACCURACY_METERS
+    }
+
+    fun isStaleFix(timestampMs: Long, receivedAtMs: Long, workoutStartedAtMs: Long?): Boolean {
+        if (workoutStartedAtMs != null && timestampMs < workoutStartedAtMs) return true
+        return receivedAtMs - timestampMs > MAX_FIX_AGE_MS
+    }
+
+    fun isImpossibleJump(meters: Double, dtMs: Long): Boolean {
+        if (dtMs <= 0L) return true
+        if (speedMps(meters, dtMs) > MAX_PLAUSIBLE_MPS) return true
+        return dtMs <= TINY_ELAPSED_MS && meters > TINY_ELAPSED_JUMP_M
+    }
+
     fun accumulate(route: List<RoutePoint>): DistanceBreakdown {
         if (route.size < 2) return DistanceBreakdown()
         var run = 0.0
@@ -41,8 +66,9 @@ object GpsMath {
             val prev = route[i - 1]
             val next = route[i]
             val meters = haversineMeters(prev.lat, prev.lon, next.lat, next.lon)
-            val dt = (next.timestampMs - prev.timestampMs).coerceAtLeast(1L)
-            if (meters > 80 || speedKmh(meters, dt) > MAX_PLAUSIBLE_KMH) continue
+            val dt = next.timestampMs - prev.timestampMs
+            if (dt <= 0L) continue
+            if (isImpossibleJump(meters, dt)) continue
             total += meters
             when (next.phase) {
                 IntervalPhase.RUN, IntervalPhase.FREE_RUN -> run += meters
@@ -61,7 +87,9 @@ data class DistanceBreakdown(
     val walkMeters: Double = 0.0,
 )
 
-class LiveDistanceTracker {
+class LiveDistanceTracker(
+    private val workoutStartedAtMs: Long? = null,
+) {
     private val points = mutableListOf<RoutePoint>()
     private val window = ArrayDeque<RoutePoint>()
     var runDistanceMeters: Double = 0.0
@@ -81,15 +109,18 @@ class LiveDistanceTracker {
 
     val route: List<RoutePoint> get() = points.toList()
 
-    fun addPoint(point: RoutePoint): Boolean {
-        if (point.accuracyMeters != null && point.accuracyMeters > GpsMath.MAX_ACCURACY_METERS) {
+    fun addPoint(point: RoutePoint, receivedAtMs: Long = point.timestampMs): Boolean {
+        if (!GpsMath.isUsableAccuracy(point.accuracyMeters)) {
+            return false
+        }
+        if (GpsMath.isStaleFix(point.timestampMs, receivedAtMs, workoutStartedAtMs)) {
             return false
         }
         val last = points.lastOrNull()
         if (last != null) {
-            val dt = (point.timestampMs - last.timestampMs).coerceAtLeast(1L)
+            val dt = point.timestampMs - last.timestampMs
             val hop = GpsMath.haversineMeters(last.lat, last.lon, point.lat, point.lon)
-            if (GpsMath.speedKmh(hop, dt) > GpsMath.MAX_PLAUSIBLE_KMH) {
+            if (GpsMath.isImpossibleJump(hop, dt)) {
                 return false
             }
         }

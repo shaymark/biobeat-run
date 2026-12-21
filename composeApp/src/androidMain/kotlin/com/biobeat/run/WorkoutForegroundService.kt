@@ -9,12 +9,16 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import com.biobeat.run.domain.AppLocale
+import com.biobeat.run.platform.systemLanguageCode
+import com.biobeat.run.ui.appStringsFor
 
 class WorkoutForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val status = intent?.getStringExtra(EXTRA_STATUS) ?: "אימון פעיל"
+        val status = intent?.getStringExtra(EXTRA_STATUS)
+            ?: appStringsFor(AppLocale.resolved(systemLanguageCode())).activeWorkout
         val notification = buildNotification(status)
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)

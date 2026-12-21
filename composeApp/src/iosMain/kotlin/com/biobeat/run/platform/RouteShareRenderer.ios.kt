@@ -54,8 +54,8 @@ actual fun renderRouteSharePng(spec: RouteShareImageSpec): ByteArray? {
         UIRectFill(CGRectMake(36.0, 36.0, width - 72.0, height - 72.0))
 
         drawText("BIOBEAT RUN  ·  WALK THE TALK", 72.0, 78.0, 28.0, palette.route, bold = true, rightAligned = false)
-        drawText(spec.title, 72.0, 132.0, 48.0, palette.text, bold = true, rightAligned = true, canvasWidth = width)
-        drawText(spec.dateLabel, 72.0, 188.0, 30.0, palette.muted, bold = false, rightAligned = true, canvasWidth = width)
+        drawText(spec.title, 72.0, 132.0, 48.0, palette.text, bold = true, rightAligned = spec.hebrew, canvasWidth = width)
+        drawText(spec.dateLabel, 72.0, 188.0, 30.0, palette.muted, bold = false, rightAligned = spec.hebrew, canvasWidth = width)
 
         val mapLeft = 72.0
         val mapTop = 258.0
@@ -116,10 +116,10 @@ actual fun renderRouteSharePng(spec: RouteShareImageSpec): ByteArray? {
         CGContextRestoreGState(context)
 
         val stats = listOf(
-            spec.distanceLabel to "מרחק",
-            spec.durationLabel to "זמן",
-            spec.paceLabel to "קצב",
-            spec.speedLabel to "מהירות",
+            spec.distanceLabel to spec.distanceCaption,
+            spec.durationLabel to spec.durationCaption,
+            spec.paceLabel to spec.paceCaption,
+            spec.speedLabel to spec.speedCaption,
         )
         val colWidth = (width - 144.0) / stats.size
         stats.forEachIndexed { index, (value, label) ->
@@ -128,8 +128,13 @@ actual fun renderRouteSharePng(spec: RouteShareImageSpec): ByteArray? {
             drawText(label, cx, 848.0, 24.0, palette.muted, bold = false, rightAligned = false, boxWidth = colWidth, center = true)
         }
         drawText("Walk the Talk", 72.0, 940.0, 28.0, palette.route, bold = true, rightAligned = false)
-        drawText("סיום", width - 280.0, 940.0, 26.0, palette.end, bold = true, rightAligned = false)
-        drawText("התחלה", width - 180.0, 940.0, 26.0, palette.start, bold = true, rightAligned = false)
+        if (spec.hebrew) {
+            drawText(spec.endCaption, width - 280.0, 940.0, 26.0, palette.end, bold = true, rightAligned = false)
+            drawText(spec.startCaption, width - 180.0, 940.0, 26.0, palette.start, bold = true, rightAligned = false)
+        } else {
+            drawText(spec.startCaption, width - 280.0, 940.0, 26.0, palette.start, bold = true, rightAligned = false)
+            drawText(spec.endCaption, width - 180.0, 940.0, 26.0, palette.end, bold = true, rightAligned = false)
+        }
 
         val image = UIGraphicsGetImageFromCurrentImageContext()
         UIGraphicsEndImageContext()
