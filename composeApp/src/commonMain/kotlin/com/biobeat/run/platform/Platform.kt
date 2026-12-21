@@ -13,21 +13,51 @@ expect class FileStore() {
     fun write(name: String, content: String)
 }
 
-expect class VoiceCoach() {
+interface VoiceOutput {
     fun speak(text: String)
     fun beep()
     fun vibrate()
     fun shutdown()
 }
 
+expect class VoiceCoach() : VoiceOutput {
+    override fun speak(text: String)
+    override fun beep()
+    override fun vibrate()
+    override fun shutdown()
+}
+
 interface LocationListener {
     fun onPoint(point: RoutePoint)
 }
 
-expect class LocationTracker() {
+interface LocationSource {
     fun start(phaseProvider: () -> IntervalPhase, listener: LocationListener)
     fun stop()
 }
+
+expect class LocationTracker() : LocationSource {
+    override fun start(phaseProvider: () -> IntervalPhase, listener: LocationListener)
+    override fun stop()
+}
+
+interface WorkoutKeepAlive {
+    fun start(status: String)
+    fun update(status: String)
+    fun stop()
+}
+
+object PlatformWorkoutKeepAlive : WorkoutKeepAlive {
+    override fun start(status: String) = startWorkoutKeepAlive(status)
+    override fun update(status: String) = updateWorkoutKeepAlive(status)
+    override fun stop() = stopWorkoutKeepAlive()
+}
+
+fun interface TimeProvider {
+    fun nowMs(): Long
+}
+
+val SystemTimeProvider = TimeProvider { currentTimeMillis() }
 
 expect fun startWorkoutKeepAlive(status: String)
 expect fun updateWorkoutKeepAlive(status: String)

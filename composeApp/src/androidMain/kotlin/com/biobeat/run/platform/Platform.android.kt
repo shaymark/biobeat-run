@@ -42,7 +42,7 @@ actual class FileStore actual constructor() {
     }
 }
 
-actual class VoiceCoach actual constructor() : TextToSpeech.OnInitListener {
+actual class VoiceCoach actual constructor() : VoiceOutput, TextToSpeech.OnInitListener {
     private val tts = TextToSpeech(BiobeatApp.instance, this)
     private var ready = false
     private val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 80)
@@ -54,17 +54,17 @@ actual class VoiceCoach actual constructor() : TextToSpeech.OnInitListener {
         }
     }
 
-    actual fun speak(text: String) {
+    actual override fun speak(text: String) {
         if (ready) {
             tts.speak(text, TextToSpeech.QUEUE_ADD, null, "biobeat-${System.currentTimeMillis()}")
         }
     }
 
-    actual fun beep() {
+    actual override fun beep() {
         tone.startTone(ToneGenerator.TONE_PROP_BEEP, 180)
     }
 
-    actual fun vibrate() {
+    actual override fun vibrate() {
         val vibrator = if (Build.VERSION.SDK_INT >= 31) {
             BiobeatApp.instance.getSystemService(VibratorManager::class.java).defaultVibrator
         } else {
@@ -79,19 +79,19 @@ actual class VoiceCoach actual constructor() : TextToSpeech.OnInitListener {
         }
     }
 
-    actual fun shutdown() {
+    actual override fun shutdown() {
         tts.stop()
         tts.shutdown()
         tone.release()
     }
 }
 
-actual class LocationTracker actual constructor() {
+actual class LocationTracker actual constructor() : LocationSource {
     private val manager = BiobeatApp.instance.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     private var listener: LocationListener? = null
 
     @SuppressLint("MissingPermission")
-    actual fun start(phaseProvider: () -> IntervalPhase, listener: com.biobeat.run.platform.LocationListener) {
+    actual override fun start(phaseProvider: () -> IntervalPhase, listener: com.biobeat.run.platform.LocationListener) {
         stop()
         val androidListener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
@@ -126,7 +126,7 @@ actual class LocationTracker actual constructor() {
         }
     }
 
-    actual fun stop() {
+    actual override fun stop() {
         listener?.let { manager.removeUpdates(it) }
         listener = null
     }
