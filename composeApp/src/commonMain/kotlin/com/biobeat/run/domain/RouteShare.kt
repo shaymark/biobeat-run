@@ -103,8 +103,12 @@ object RouteShareGeometry {
         val maxLon = route.maxOf { it.lon }
         val midLatRad = ((minLat + maxLat) / 2.0) * PI / 180.0
         val lonScale = cos(midLatRad).let { if (it.isNaN() || it == 0.0) 1.0 else it }
-        val xSpan = max(minSpan, (maxLon - minLon) * lonScale)
-        val ySpan = max(minSpan, maxLat - minLat)
+        val rawXSpan = (maxLon - minLon) * lonScale
+        val rawYSpan = maxLat - minLat
+        val xSpan = max(minSpan, rawXSpan)
+        val ySpan = max(minSpan, rawYSpan)
+        val xPad = (xSpan - rawXSpan) / 2.0
+        val yPad = (ySpan - rawYSpan) / 2.0
         val scale = min(innerWidth / xSpan.toFloat(), innerHeight / ySpan.toFloat())
         val drawnWidth = xSpan.toFloat() * scale
         val drawnHeight = ySpan.toFloat() * scale
@@ -112,8 +116,8 @@ object RouteShareGeometry {
         val originY = pad + (innerHeight - drawnHeight) / 2f
 
         fun projectPoint(lat: Double, lon: Double): ProjectedPoint {
-            val xNorm = (((lon - minLon) * lonScale) / xSpan).toFloat()
-            val yNorm = ((lat - minLat) / ySpan).toFloat()
+            val xNorm = ((((lon - minLon) * lonScale) + xPad) / xSpan).toFloat()
+            val yNorm = (((lat - minLat) + yPad) / ySpan).toFloat()
             return ProjectedPoint(
                 x = originX + xNorm * drawnWidth,
                 y = originY + (1f - yNorm) * drawnHeight,
@@ -138,8 +142,8 @@ fun routeShareFileName(workoutId: String): String {
 fun formatWorkoutShareDate(startedAtMs: Long): String {
     val local = Instant.fromEpochMilliseconds(startedAtMs.coerceAtLeast(0L))
         .toLocalDateTime(TimeZone.currentSystemDefault())
-    val day = local.dayOfMonth.toString().padStart(2, '0')
-    val month = local.monthNumber.toString().padStart(2, '0')
+    val day = local.day.toString().padStart(2, '0')
+    val month = (local.month.ordinal + 1).toString().padStart(2, '0')
     return "$day.$month.${local.year}"
 }
 

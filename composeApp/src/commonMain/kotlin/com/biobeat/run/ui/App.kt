@@ -156,6 +156,8 @@ fun BiobeatRunApp() {
             }
         }
 
+        val shareDarkTheme = biobeatColors().isDark
+
         fun goBack() {
             if (confirmLeaveWorkout) {
                 confirmLeaveWorkout = false
@@ -292,13 +294,13 @@ fun BiobeatRunApp() {
             is Overlay.Summary -> SummaryScreen(
                 workout = current.workout,
                 newBadges = current.newBadges,
-                onShare = { shareCompleted(current.workout, biobeatColors().isDark) },
+                onShare = { shareCompleted(current.workout, shareDarkTheme) },
                 onDone = { overlay = Overlay.None },
             )
             is Overlay.HistoryDetail -> SummaryScreen(
                 workout = current.workout,
                 newBadges = emptySet(),
-                onShare = { shareCompleted(current.workout, biobeatColors().isDark) },
+                onShare = { shareCompleted(current.workout, shareDarkTheme) },
                 onDone = { overlay = Overlay.None },
             )
             Overlay.Custom -> CustomWorkoutScreen(

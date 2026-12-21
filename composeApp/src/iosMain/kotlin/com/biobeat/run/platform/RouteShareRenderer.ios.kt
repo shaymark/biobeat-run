@@ -11,19 +11,19 @@ import platform.CoreGraphics.CGContextMoveToPoint
 import platform.CoreGraphics.CGContextRestoreGState
 import platform.CoreGraphics.CGContextSaveGState
 import platform.CoreGraphics.CGContextSetFillColorWithColor
-import platform.CoreGraphics.CGContextSetLineCap
-import platform.CoreGraphics.CGContextSetLineJoin
 import platform.CoreGraphics.CGContextSetLineWidth
 import platform.CoreGraphics.CGContextSetStrokeColorWithColor
 import platform.CoreGraphics.CGContextStrokePath
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGSizeMake
-import platform.CoreGraphics.kCGLineCapRound
-import platform.CoreGraphics.kCGLineJoinRound
 import platform.Foundation.NSString
 import platform.UIKit.NSFontAttributeName
 import platform.UIKit.NSForegroundColorAttributeName
+import platform.UIKit.NSMutableParagraphStyle
 import platform.UIKit.NSParagraphStyleAttributeName
+import platform.UIKit.NSTextAlignmentCenter
+import platform.UIKit.NSTextAlignmentLeft
+import platform.UIKit.NSTextAlignmentRight
 import platform.UIKit.UIColor
 import platform.UIKit.UIFont
 import platform.UIKit.UIGraphicsBeginImageContextWithOptions
@@ -32,6 +32,7 @@ import platform.UIKit.UIGraphicsGetCurrentContext
 import platform.UIKit.UIGraphicsGetImageFromCurrentImageContext
 import platform.UIKit.UIImagePNGRepresentation
 import platform.UIKit.UIRectFill
+import platform.UIKit.drawInRect
 import platform.posix.memcpy
 
 @OptIn(ExperimentalForeignApi::class)
@@ -90,8 +91,6 @@ actual fun renderRouteSharePng(spec: RouteShareImageSpec): ByteArray? {
         if (projection.points.size >= 2) {
             CGContextSetStrokeColorWithColor(context, uiColor(palette.route).CGColor)
             CGContextSetLineWidth(context, 12.0)
-            CGContextSetLineCap(context, kCGLineCapRound)
-            CGContextSetLineJoin(context, kCGLineJoinRound)
             projection.points.forEachIndexed { index, point ->
                 val x = mapLeft + point.x
                 val y = mapTop + point.y
@@ -162,13 +161,15 @@ private fun drawText(
     center: Boolean = false,
 ) {
     val font = if (bold) UIFont.boldSystemFontOfSize(size) else UIFont.systemFontOfSize(size)
-    val paragraph = platform.UIKit.NSMutableParagraphStyle()
-    paragraph.alignment = when {
-        center -> platform.UIKit.NSTextAlignmentCenter
-        rightAligned -> platform.UIKit.NSTextAlignmentRight
-        else -> platform.UIKit.NSTextAlignmentLeft
-    }
-    val attributes = mapOf<Any?, Any?>(
+    val paragraph = NSMutableParagraphStyle()
+    paragraph.setAlignment(
+        when {
+            center -> NSTextAlignmentCenter
+            rightAligned -> NSTextAlignmentRight
+            else -> NSTextAlignmentLeft
+        },
+    )
+    val attributes = mapOf<Any?, Any>(
         NSFontAttributeName to font,
         NSForegroundColorAttributeName to uiColor(color),
         NSParagraphStyleAttributeName to paragraph,
