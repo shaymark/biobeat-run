@@ -97,7 +97,7 @@ class WorkoutRuntime(
                         lastPhase = after.phase
                     }
                     if (after.completed) {
-                        voice.speak("כל הכבוד! סיימתם את האימון.")
+                        voice.speak("Workout complete! Walk the Talk!")
                         voice.beep()
                         voice.vibrate()
                         tracker.tick(currentTimeMillis())
@@ -116,13 +116,13 @@ class WorkoutRuntime(
 
     fun pause() {
         engine?.pause()
-        voice.speak("האימון הושהה")
+        voice.speak("Workout paused.")
         publish("מושהה")
     }
 
     fun resume() {
         engine?.resume()
-        voice.speak("ממשיכים")
+        voice.speak("Let's keep going.")
         publish(null)
     }
 
@@ -142,6 +142,10 @@ class WorkoutRuntime(
     }
 
     fun finishEarly(): CompletedWorkout? = complete(manualDistanceMeters = null)
+
+    fun discard() {
+        stopInternal(clear = true)
+    }
 
     fun complete(manualDistanceMeters: Double?): CompletedWorkout? {
         val def = definition ?: return null
@@ -189,30 +193,31 @@ class WorkoutRuntime(
         val total = after.intervals.sumOf { if (it.durationSec > 12 * 3600) 0 else it.durationSec }
         if (!halfwaySpoken && total > 0 && after.totalElapsedSec >= total / 2) {
             halfwaySpoken = true
-            voice.speak("חצי מהאימון מאחוריכם. אתם עושים עבודה מעולה!")
+            voice.speak("Halfway there! Keep it up!")
             publish("חצי מהאימון מאחוריכם!")
         }
         if (after.currentIndex == after.intervals.lastIndex && before.currentIndex != after.currentIndex) {
-            voice.speak("האינטרוול האחרון! עוד קצת וסיימתם.")
+            voice.speak("Last interval! You got this!")
             publish("האינטרוול האחרון!")
         }
         val run = tracker.runStats()
         if (!lastSpokenPace && run.kmh >= 7.0 && after.phase == IntervalPhase.RUN) {
             lastSpokenPace = true
-            voice.speak("קצב ריצה חזק ויציב. שמרו על קצב דיבור.")
+            voice.speak("Strong steady pace. Keep it conversational.")
             publish("קצב ריצה מצוין!")
         }
     }
 
     private fun announcePhase(snapshot: IntervalSnapshot) {
         val spec = snapshot.current ?: return
-        val minutes = spec.durationSec / 60
+        val minutes = (spec.durationSec / 60).coerceAtLeast(1)
+        val duration = if (minutes == 1) "1 minute" else "$minutes minutes"
         val text = when (spec.phase) {
-            IntervalPhase.WARMUP -> "מתחילים בחימום. $minutes דקות הליכה."
-            IntervalPhase.RUN -> "ריצה קלה. ${snapshot.setLabel ?: ""} $minutes דקות."
-            IntervalPhase.WALK -> "הליכה. $minutes דקות להתאוששות."
-            IntervalPhase.COOLDOWN -> "שחרור. $minutes דקות הליכה רגועה."
-            IntervalPhase.FREE_RUN -> "ריצה חופשית. צאו לדרך!"
+            IntervalPhase.WARMUP -> "Warm up. $duration easy walk."
+            IntervalPhase.RUN -> "Run! $duration easy pace."
+            IntervalPhase.WALK -> "Walk. $duration recovery."
+            IntervalPhase.COOLDOWN -> "Cool down. $duration easy walk."
+            IntervalPhase.FREE_RUN -> "Free run. Let's go!"
         }
         voice.speak(text)
         voice.beep()
