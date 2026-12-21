@@ -9,6 +9,8 @@ import com.biobeat.run.domain.PlanAdherence
 import com.biobeat.run.domain.RoutePoint
 import com.biobeat.run.domain.SpeedStats
 import com.biobeat.run.domain.WorkoutKind
+import com.biobeat.run.domain.formatFreeRunPace
+import com.biobeat.run.domain.overallAverageKmh
 import kotlin.math.abs
 import kotlin.random.Random
 import kotlin.test.Test
@@ -51,6 +53,17 @@ class GpsAndGamificationTest {
         val stats = SpeedStats(1000.0, 360)
         assertEquals(10.0, stats.kmh, 0.01)
         assertEquals(6.0, stats.paceMinPerKm, 0.01)
+    }
+
+    @Test
+    fun freeRunOverallAverageAndPaceHideEmptyWalkSplit() {
+        assertEquals(0.0, overallAverageKmh(0.0, 0), 0.001)
+        assertEquals(0.0, overallAverageKmh(120.0, 0), 0.001)
+        assertEquals("--:--", formatFreeRunPace(0.0, 30))
+        assertEquals("--:--", formatFreeRunPace(19.0, 60))
+        assertEquals(10.0, overallAverageKmh(1000.0, 360), 0.01)
+        assertEquals("6:00", formatFreeRunPace(1000.0, 360))
+        assertEquals("5:00", formatFreeRunPace(2000.0, 600))
     }
 
     @Test

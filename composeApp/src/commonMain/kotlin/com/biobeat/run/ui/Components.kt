@@ -357,6 +357,9 @@ fun MetricGrid(
     currentSpeed: String,
     avgRun: String,
     avgWalk: String,
+    freeRun: Boolean = false,
+    avgSpeed: String = "0.0",
+    avgPace: String = "--:--",
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -364,8 +367,13 @@ fun MetricGrid(
             MetricCard("מהירות נוכחית (קמ\"ש)", currentSpeed, Modifier.weight(1f))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MetricCard("ממוצע ריצה (קמ\"ש)", avgRun, Modifier.weight(1f))
-            MetricCard("ממוצע הליכה (קמ\"ש)", avgWalk, Modifier.weight(1f))
+            if (freeRun) {
+                MetricCard("מהירות ממוצעת (קמ\"ש)", avgSpeed, Modifier.weight(1f))
+                MetricCard("קצב ממוצע (דק'/ק\"מ)", avgPace, Modifier.weight(1f))
+            } else {
+                MetricCard("ממוצע ריצה (קמ\"ש)", avgRun, Modifier.weight(1f))
+                MetricCard("ממוצע הליכה (קמ\"ש)", avgWalk, Modifier.weight(1f))
+            }
         }
     }
 }
@@ -580,7 +588,7 @@ fun ShareWorkoutCard(
     distance: String,
     duration: String,
     runLine: String,
-    walkLine: String,
+    walkLine: String? = null,
 ) {
     Column(
         Modifier
@@ -594,7 +602,9 @@ fun ShareWorkoutCard(
         Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp)
         Text("מרחק $distance  ·  זמן $duration", color = Color.White, fontWeight = FontWeight.Bold)
         Text(runLine, color = Color.White)
-        Text(walkLine, color = Color.White)
+        if (!walkLine.isNullOrBlank()) {
+            Text(walkLine, color = Color.White)
+        }
         Spacer(Modifier.height(6.dp))
         Text("הצטרפו ללוח המובילים ולהורדת האפליקציה:", color = Color.White, fontSize = 13.sp)
         Text(LEADERBOARD_URL, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)

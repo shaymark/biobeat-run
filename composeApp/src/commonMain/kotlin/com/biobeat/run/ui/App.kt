@@ -56,8 +56,10 @@ import com.biobeat.run.domain.WorkoutDefinition
 import com.biobeat.run.domain.WorkoutKind
 import com.biobeat.run.domain.formatDistanceKm
 import com.biobeat.run.domain.formatDuration
+import com.biobeat.run.domain.formatFreeRunPace
 import com.biobeat.run.domain.formatKmh
 import com.biobeat.run.domain.formatPace
+import com.biobeat.run.domain.overallAverageKmh
 import com.biobeat.run.domain.phaseLabelHe
 import com.biobeat.run.domain.toDefinition
 import com.biobeat.run.platform.PlatformBackHandler
@@ -347,8 +349,14 @@ private fun shareCompleted(workout: CompletedWorkout) {
         appendLine(workout.titleHe)
         appendLine("מרחק: ${formatDistanceKm(workout.totalDistanceMeters)}")
         appendLine("זמן: ${formatDuration(workout.durationSec)}")
-        appendLine("ריצה: ${formatKmh(run.kmh)} · ${formatPace(run.paceMinPerKm)}")
-        appendLine("הליכה: ${formatKmh(walk.kmh)} · ${formatPace(walk.paceMinPerKm)}")
+        if (workout.kind == WorkoutKind.FREE_RUN) {
+            val avg = overallAverageKmh(workout.totalDistanceMeters, workout.durationSec)
+            appendLine("מהירות ממוצעת: ${formatKmh(avg)}")
+            appendLine("קצב ממוצע: ${formatFreeRunPace(workout.totalDistanceMeters, workout.durationSec)} דק'/ק\"מ")
+        } else {
+            appendLine("ריצה: ${formatKmh(run.kmh)} · ${formatPace(run.paceMinPerKm)}")
+            appendLine("הליכה: ${formatKmh(walk.kmh)} · ${formatPace(walk.paceMinPerKm)}")
+        }
         appendLine("הבריאות מתחילה בנו")
         appendLine("הצטרפו ללוח המובילים ולהורדת האפליקציה: $LEADERBOARD_URL")
     }
@@ -552,11 +560,15 @@ private fun LiveWorkoutScreen(
                     IntervalTimeline(state.snapshot.intervals, state.snapshot.currentIndex, intervalProgress)
                 }
                 Spacer(Modifier.height(16.dp))
+                val elapsedSec = state.snapshot.totalElapsedSec
                 MetricGrid(
                     distance = metricKm(state.totalDistanceMeters),
                     currentSpeed = metricKmh(state.currentSpeedKmh),
                     avgRun = metricKmh(state.avgRunKmh),
                     avgWalk = metricKmh(state.avgWalkKmh),
+                    freeRun = openEnded,
+                    avgSpeed = metricKmh(overallAverageKmh(state.totalDistanceMeters, elapsedSec)),
+                    avgPace = formatFreeRunPace(state.totalDistanceMeters, elapsedSec),
                 )
                 state.encouragement?.let {
                     Text(it, color = NavyDeep, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
@@ -605,6 +617,9 @@ private fun SummaryScreen(
 ) {
     val run = SpeedStats(workout.runDistanceMeters, workout.runDurationSec)
     val walk = SpeedStats(workout.walkDistanceMeters, workout.walkDurationSec)
+    val freeRun = workout.kind == WorkoutKind.FREE_RUN
+    val overallAvg = overallAverageKmh(workout.totalDistanceMeters, workout.durationSec)
+    val overallPace = formatFreeRunPace(workout.totalDistanceMeters, workout.durationSec)
     val total = (workout.runDistanceMeters + workout.walkDistanceMeters).coerceAtLeast(1.0)
     AthleticScreen {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -626,23 +641,32 @@ private fun SummaryScreen(
                     StatChip("זמן", formatDuration(workout.durationSec))
                 }
                 IceCard {
-                    KeyValueRow("מהירות ריצה ממוצעת", "${formatKmh(run.kmh)} · ${formatPace(run.paceMinPerKm)}")
-                    KeyValueRow("מהירות הליכה ממוצעת", "${formatKmh(walk.kmh)} · ${formatPace(walk.paceMinPerKm)}")
-                    Spacer(Modifier.height(8.dp))
-                    Text("ריצה מול הליכה", color = NavyDeep)
-                    LinearProgressIndicator(
-                        progress = { (workout.runDistanceMeters / total).toFloat() },
-                        modifier = Modifier.fillMaxWidth().height(8.dp),
-                        color = Cyan,
-                        trackColor = BorderSubtle,
-                    )
+                    if (freeRun) {
+                        KeyValueRow("מהירות ממוצעת", formatKmh(overallAvg))
+                        KeyValueRow("קצב ממוצע", if (overallPace == "--:--") "--:--" else "$overallPace דק'/ק\"מ")
+                    } else {
+                        KeyValueRow("מהירות ריצה ממוצעת", "${formatKmh(run.kmh)} · ${formatPace(run.paceMinPerKm)}")
+                        KeyValueRow("מהירות הליכה ממוצעת", "${formatKmh(walk.kmh)} · ${formatPace(walk.paceMinPerKm)}")
+                        Spacer(Modifier.height(8.dp))
+                        Text("ריצה מול הליכה", color = NavyDeep)
+                        LinearProgressIndicator(
+                            progress = { (workout.runDistanceMeters / total).toFloat() },
+                            modifier = Modifier.fillMaxWidth().height(8.dp),
+                            color = Cyan,
+                            trackColor = BorderSubtle,
+                        )
+                    }
                 }
                 ShareWorkoutCard(
                     title = workout.titleHe,
                     distance = formatDistanceKm(workout.totalDistanceMeters),
                     duration = formatDuration(workout.durationSec),
-                    runLine = "ריצה ${formatKmh(run.kmh)} · ${formatPace(run.paceMinPerKm)}",
-                    walkLine = "הליכה ${formatKmh(walk.kmh)} · ${formatPace(walk.paceMinPerKm)}",
+                    runLine = if (freeRun) {
+                        "ממוצע ${formatKmh(overallAvg)} · קצב ${if (overallPace == "--:--") "--:--" else "$overallPace דק'/ק\"מ"}"
+                    } else {
+                        "ריצה ${formatKmh(run.kmh)} · ${formatPace(run.paceMinPerKm)}"
+                    },
+                    walkLine = if (freeRun) null else "הליכה ${formatKmh(walk.kmh)} · ${formatPace(walk.paceMinPerKm)}",
                 )
                 PrimaryButton("שיתוף האימון", onClick = onShare)
                 SecondaryButton("חזרה לבית", onClick = onDone)
