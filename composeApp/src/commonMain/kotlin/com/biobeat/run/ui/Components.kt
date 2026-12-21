@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.biobeat.run.domain.IntervalPhase
 import com.biobeat.run.domain.IntervalSpec
 import com.biobeat.run.domain.RoutePoint
+import com.biobeat.run.domain.UserProfile
 import kotlin.math.max
 import kotlin.math.min
 
@@ -113,12 +115,23 @@ fun WorkoutCard(
 }
 
 @Composable
-fun PrimaryButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    SolidButton(text, modifier, Cyan, Color.White, onClick)
+fun PrimaryButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+    onClick: () -> Unit,
+) {
+    SolidButton(text, modifier, Cyan, Color.White, enabled && !loading, loading, onClick)
 }
 
 @Composable
-fun SecondaryButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun SecondaryButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
     Box(
         modifier
             .fillMaxWidth()
@@ -126,40 +139,52 @@ fun SecondaryButton(text: String, modifier: Modifier = Modifier, onClick: () -> 
             .clip(RoundedCornerShape(14.dp))
             .background(CardIce)
             .border(1.5.dp, Cyan, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = Cyan, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text(text, color = if (enabled) Cyan else TextMuted, fontWeight = FontWeight.Bold, fontSize = 16.sp)
     }
 }
 
 @Composable
 fun SlateButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    SolidButton(text, modifier, Navy, Color.White, onClick)
+    SolidButton(text, modifier, Navy, Color.White, true, false, onClick)
 }
 
 @Composable
 fun GreenButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    SolidButton(text, modifier, Green, Color.White, onClick)
+    SolidButton(text, modifier, Green, Color.White, true, false, onClick)
 }
 
 @Composable
 fun StopButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    SolidButton(text, modifier, StopRed, Color.White, onClick)
+    SolidButton(text, modifier, StopRed, Color.White, true, false, onClick)
 }
 
 @Composable
-private fun SolidButton(text: String, modifier: Modifier, background: Color, content: Color, onClick: () -> Unit) {
+private fun SolidButton(
+    text: String,
+    modifier: Modifier,
+    background: Color,
+    content: Color,
+    enabled: Boolean,
+    loading: Boolean,
+    onClick: () -> Unit,
+) {
     Box(
         modifier
             .fillMaxWidth()
             .height(52.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(background)
-            .clickable(onClick = onClick),
+            .background(if (enabled) background else BorderSubtle)
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = content, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        if (loading) {
+            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+        } else {
+            Text(text, color = if (enabled) content else TextMuted, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        }
     }
 }
 
@@ -168,6 +193,8 @@ fun NavyHeader(
     title: String,
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
+    profile: UserProfile? = null,
+    onProfile: (() -> Unit)? = null,
 ) {
     Column(
         Modifier
@@ -182,15 +209,34 @@ fun NavyHeader(
         Row(verticalAlignment = Alignment.CenterVertically) {
             BiobeatLogo(size = 36.dp)
             Spacer(Modifier.width(12.dp))
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text("biobeat  ·  RUN", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+            }
+            if (profile != null && onProfile != null) {
+                ProfileChip(profile, onProfile)
             }
         }
         if (subtitle != null) {
             Spacer(Modifier.height(6.dp))
             Text(subtitle, color = Color.White, fontSize = 14.sp)
         }
+    }
+}
+
+@Composable
+fun ProfileChip(profile: UserProfile, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color.White.copy(alpha = 0.12f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AvatarBubble(profile.avatarEmoji, profile.avatarColor, size = 32.dp)
+        Spacer(Modifier.width(8.dp))
+        Text("פרופיל", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
     }
 }
 

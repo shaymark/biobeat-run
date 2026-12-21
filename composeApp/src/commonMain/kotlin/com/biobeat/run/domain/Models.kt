@@ -130,7 +130,11 @@ data class UserProfile(
     val deviceId: String,
     val token: String? = null,
     val userId: String? = null,
-)
+    val email: String? = null,
+) {
+    val hasVerifiedEmail: Boolean
+        get() = !email.isNullOrBlank()
+}
 
 @Serializable
 data class CustomWorkoutDraft(

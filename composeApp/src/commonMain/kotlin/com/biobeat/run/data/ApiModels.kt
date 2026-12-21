@@ -20,10 +20,66 @@ data class JoinResponse(
 @Serializable
 data class RemoteUser(
     val id: String,
-    val name: String,
+    val name: String = "",
     val department: String = "",
     val avatarEmoji: String = "🏃",
     val avatarColor: String = "#00B4D8",
+    val email: String? = null,
+    val joinedAt: String? = null,
+)
+
+@Serializable
+data class ApiErrorBody(
+    val ok: Boolean = false,
+    val error: String? = null,
+)
+
+@Serializable
+data class AuthRequestCodeRequest(
+    val email: String,
+)
+
+@Serializable
+data class AuthRequestCodeResponse(
+    val ok: Boolean = false,
+    val email: String? = null,
+    val expiresInSec: Int = 600,
+    val error: String? = null,
+)
+
+@Serializable
+data class AuthVerifyCodeRequest(
+    val email: String,
+    val code: String,
+    val deviceId: String,
+    val existingToken: String? = null,
+)
+
+@Serializable
+data class AuthVerifyCodeResponse(
+    val ok: Boolean = false,
+    val isNewUser: Boolean = false,
+    val needsProfileSetup: Boolean = false,
+    val email: String? = null,
+    val token: String? = null,
+    val user: RemoteUser? = null,
+    val workouts: List<RemoteWorkout> = emptyList(),
+    val error: String? = null,
+)
+
+@Serializable
+data class ProfileUpdateRequest(
+    val name: String,
+    val department: String = "",
+    val avatarEmoji: String,
+    val avatarColor: String,
+)
+
+@Serializable
+data class ProfileUpdateResponse(
+    val ok: Boolean = false,
+    val user: RemoteUser? = null,
+    val error: String? = null,
 )
 
 @Serializable
