@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.biobeat.run.domain.AuthValidation
+import com.biobeat.run.domain.ThemeMode
 import com.biobeat.run.domain.TrainingPlan
 import com.biobeat.run.domain.UserProfile
 import com.biobeat.run.platform.PlatformBackHandler
@@ -54,6 +55,8 @@ private val ltrFieldStyle = TextStyle(
 @Composable
 fun EmailAuthScreen(
     existingEmailHint: String? = null,
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    onThemeModeChange: (ThemeMode) -> Unit = {},
     onRequestCode: suspend (String) -> String?,
     onVerifyCode: suspend (String, String) -> String?,
 ) {
@@ -122,7 +125,7 @@ fun EmailAuthScreen(
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 BiobeatLogo(size = 72.dp)
                 if (step == 0) {
-                    Text("אימות אימייל ארגוני", color = NavyDeep, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                    Text("אימות אימייל ארגוני", color = biobeatColors().onBackground, fontWeight = FontWeight.Bold, fontSize = 22.sp)
                     Text(
                         "הכניסה מותרת לעובדי ביוביט בלבד (@bio-beat.com)",
                         color = TextMuted,
@@ -152,11 +155,12 @@ fun EmailAuthScreen(
                     emailError?.let { Text(it, color = StopRed, fontWeight = FontWeight.Bold) }
                     serverError?.let { Text(it, color = StopRed, fontWeight = FontWeight.Bold) }
                     PrimaryButton("שלח קוד אימות", loading = sending, enabled = !sending) { sendCode() }
+                    ThemeModeSelector(selected = themeMode, onSelect = onThemeModeChange)
                 } else {
-                    Text("הזינו את הקוד שנשלח", color = NavyDeep, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                    Text("הזינו את הקוד שנשלח", color = biobeatColors().onBackground, fontWeight = FontWeight.Bold, fontSize = 22.sp)
                     Text("הקוד נשלח אל", color = TextMuted)
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Text(email, color = NavyDeep, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text(email, color = biobeatColors().onBackground, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     }
                     TextButton(onClick = {
                         step = 0
@@ -220,6 +224,8 @@ fun EmailAuthScreen(
 fun ProfileEditorScreen(
     profile: UserProfile?,
     editing: Boolean,
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    onThemeModeChange: (ThemeMode) -> Unit = {},
     onBack: (() -> Unit)? = null,
     onSave: suspend (String, String, String, String) -> String?,
 ) {
@@ -248,7 +254,7 @@ fun ProfileEditorScreen(
                 BiobeatLogo(size = 72.dp)
                 Text(
                     if (editing) "עדכנו את הפרטים שלכם" else "ברוכים הבאים לתוכנית 5 ק\"מ",
-                    color = NavyDeep,
+                    color = biobeatColors().onBackground,
                     fontWeight = FontWeight.Bold,
                     fontSize = 22.sp,
                 )
@@ -274,7 +280,7 @@ fun ProfileEditorScreen(
                     label = { Text("מחלקה / צוות בביוביט (אופציונלי)") },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text("בחרו אווטאר", fontWeight = FontWeight.Bold, color = NavyDeep)
+                Text("בחרו אווטאר", fontWeight = FontWeight.Bold, color = biobeatColors().onBackground)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     emojis.forEach { item ->
                         Text(
@@ -282,7 +288,7 @@ fun ProfileEditorScreen(
                             fontSize = 26.sp,
                             modifier = Modifier
                                 .clickable { emoji = item }
-                                .background(if (emoji == item) RunCyanSoft else Color.White, RoundedCornerShape(12.dp))
+                                .background(if (emoji == item) RunCyanSoft else CardIce, RoundedCornerShape(12.dp))
                                 .padding(8.dp),
                         )
                     }
@@ -298,6 +304,7 @@ fun ProfileEditorScreen(
                         )
                     }
                 }
+                ThemeModeSelector(selected = themeMode, onSelect = onThemeModeChange)
                 error?.let { Text(it, color = StopRed, fontWeight = FontWeight.Bold) }
                 PrimaryButton(
                     text = if (editing) "שמור שינויים" else "יאללה, מתחילים",

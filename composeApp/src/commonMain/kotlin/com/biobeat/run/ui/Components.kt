@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -41,7 +42,9 @@ import androidx.compose.ui.unit.sp
 import com.biobeat.run.domain.IntervalPhase
 import com.biobeat.run.domain.IntervalSpec
 import com.biobeat.run.domain.RoutePoint
+import com.biobeat.run.domain.ThemeMode
 import com.biobeat.run.domain.UserProfile
+import com.biobeat.run.domain.themeModeLabelHe
 import kotlin.math.max
 import kotlin.math.min
 
@@ -49,17 +52,18 @@ const val LEADERBOARD_URL = "https://biobeat-run.vercel.app/#leaderboard"
 
 @Composable
 fun AthleticScreen(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().background(Ice)) {
+    Box(Modifier.fillMaxSize().background(Ice).navigationBarsPadding()) {
         content()
     }
 }
 
 @Composable
 fun BiobeatLogo(modifier: Modifier = Modifier, size: Dp = 56.dp) {
+    val colors = biobeatColors()
     Canvas(modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
-        drawCircle(Cyan, radius = min(w, h) / 2f)
+        drawCircle(colors.primary, radius = min(w, h) / 2f)
         val path = Path().apply {
             moveTo(w * 0.16f, h * 0.52f)
             lineTo(w * 0.32f, h * 0.52f)
@@ -69,7 +73,7 @@ fun BiobeatLogo(modifier: Modifier = Modifier, size: Dp = 56.dp) {
             lineTo(w * 0.68f, h * 0.52f)
             lineTo(w * 0.84f, h * 0.52f)
         }
-        drawPath(path, Color.White, style = Stroke(width = w * 0.07f, cap = StrokeCap.Round))
+        drawPath(path, colors.logoMark, style = Stroke(width = w * 0.07f, cap = StrokeCap.Round))
     }
 }
 
@@ -97,6 +101,7 @@ fun WorkoutCard(
     onClick: (() -> Unit)? = null,
     action: (@Composable () -> Unit)? = null,
 ) {
+    val colors = biobeatColors()
     IceCard(modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -107,7 +112,7 @@ fun WorkoutCard(
             ) { Text(icon, fontSize = 20.sp) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text((if (done) "✓ " else "") + title, fontWeight = FontWeight.Bold, color = NavyDeep, fontSize = 16.sp)
+                Text((if (done) "✓ " else "") + title, fontWeight = FontWeight.Bold, color = colors.onBackground, fontSize = 16.sp)
                 Text(subtitle, color = TextMuted, fontSize = 13.sp)
             }
         }
@@ -126,7 +131,8 @@ fun PrimaryButton(
     loading: Boolean = false,
     onClick: () -> Unit,
 ) {
-    SolidButton(text, modifier, Cyan, Color.White, enabled && !loading, loading, onClick)
+    val colors = biobeatColors()
+    SolidButton(text, modifier, colors.primary, colors.onPrimary, enabled && !loading, loading, onClick)
 }
 
 @Composable
@@ -152,17 +158,20 @@ fun SecondaryButton(
 
 @Composable
 fun SlateButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    SolidButton(text, modifier, Navy, Color.White, true, false, onClick)
+    val colors = biobeatColors()
+    SolidButton(text, modifier, colors.slate, colors.onSlate, true, false, onClick)
 }
 
 @Composable
 fun GreenButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    SolidButton(text, modifier, Green, Color.White, true, false, onClick)
+    val colors = biobeatColors()
+    SolidButton(text, modifier, colors.run, colors.onPrimary, true, false, onClick)
 }
 
 @Composable
 fun StopButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    SolidButton(text, modifier, StopRed, Color.White, true, false, onClick)
+    val colors = biobeatColors()
+    SolidButton(text, modifier, colors.danger, Color.White, true, false, onClick)
 }
 
 @Composable
@@ -185,9 +194,59 @@ private fun SolidButton(
         contentAlignment = Alignment.Center,
     ) {
         if (loading) {
-            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+            CircularProgressIndicator(color = content, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
         } else {
             Text(text, color = if (enabled) content else TextMuted, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        }
+    }
+}
+
+@Composable
+fun ThemeToggleButton() {
+    val colors = biobeatColors()
+    val theme = LocalThemeController.current
+    Box(
+        Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.headerChip)
+            .clickable(onClick = theme.toggleLightDark),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(if (theme.isDark) "☀️" else "🌙", fontSize = 18.sp)
+    }
+}
+
+@Composable
+fun ThemeModeSelector(
+    selected: ThemeMode,
+    onSelect: (ThemeMode) -> Unit,
+) {
+    val colors = biobeatColors()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("מראה האפליקציה", fontWeight = FontWeight.Bold, color = colors.onBackground)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            ThemeMode.entries.forEach { mode ->
+                val active = selected == mode
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (active) colors.primary else colors.elevated)
+                        .border(1.dp, if (active) colors.primary else colors.border, RoundedCornerShape(12.dp))
+                        .clickable { onSelect(mode) }
+                        .padding(horizontal = 8.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        themeModeLabelHe(mode),
+                        color = if (active) colors.onPrimary else colors.onBackground,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
         }
     }
 }
@@ -201,10 +260,11 @@ fun NavyHeader(
     onProfile: (() -> Unit)? = null,
     applyStatusBarInset: Boolean = true,
 ) {
+    val colors = biobeatColors()
     Column(
         Modifier
             .fillMaxWidth()
-            .background(NavyDeep)
+            .background(colors.header)
             .then(if (applyStatusBarInset) Modifier.statusBarsPadding() else Modifier)
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
@@ -216,67 +276,73 @@ fun NavyHeader(
             BiobeatLogo(size = 36.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("biobeat  ·  RUN", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                Text("biobeat  ·  RUN", color = colors.onHeader, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text(title, color = colors.onHeader, fontWeight = FontWeight.Bold, fontSize = 22.sp)
             }
+            ThemeToggleButton()
             if (profile != null && onProfile != null) {
+                Spacer(Modifier.width(8.dp))
                 ProfileChip(profile, onProfile)
             }
         }
         if (subtitle != null) {
             Spacer(Modifier.height(6.dp))
-            Text(subtitle, color = Color.White, fontSize = 14.sp)
+            Text(subtitle, color = colors.onHeader, fontSize = 14.sp)
         }
     }
 }
 
 @Composable
 fun ProfileChip(profile: UserProfile, onClick: () -> Unit) {
+    val colors = biobeatColors()
     Row(
         Modifier
             .clip(RoundedCornerShape(20.dp))
-            .background(Color.White.copy(alpha = 0.12f))
+            .background(colors.headerChip)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AvatarBubble(profile.avatarEmoji, profile.avatarColor, size = 32.dp)
         Spacer(Modifier.width(8.dp))
-        Text("פרופיל", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        Text("פרופיל", color = colors.onHeader, fontWeight = FontWeight.Bold, fontSize = 13.sp)
     }
 }
 
 @Composable
 fun BackBarButton(onBack: () -> Unit) {
+    val colors = biobeatColors()
     Row(
         Modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.12f))
+            .background(colors.headerChip)
             .clickable(onClick = onBack)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("‹", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+        Text("‹", color = colors.onHeader, fontWeight = FontWeight.Bold, fontSize = 22.sp)
         Spacer(Modifier.width(8.dp))
-        Text("חזור", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text("חזור", color = colors.onHeader, fontWeight = FontWeight.Bold, fontSize = 16.sp)
     }
 }
 
 @Composable
 fun MarathonHeroCard(days: Int, slogan: String) {
+    val colors = biobeatColors()
     IceCard {
-        Text("מרתון תל אביב 2027", color = NavyDeep, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Text("מרתון תל אביב 2027", color = colors.onBackground, fontWeight = FontWeight.Bold, fontSize = 18.sp)
         Spacer(Modifier.height(4.dp))
         Text("5 ק\"מ · Walk the Talk", color = TextMuted, fontSize = 14.sp)
         Spacer(Modifier.height(10.dp))
         Text("$days ימים לקו הסיום", color = Cyan, fontWeight = FontWeight.Bold, fontSize = 26.sp)
         Spacer(Modifier.height(4.dp))
-        Text(slogan, color = NavyDeep, fontWeight = FontWeight.Bold)
+        Text(slogan, color = colors.onBackground, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
 fun LiveTimer(remainingLabel: String, phase: IntervalPhase) {
+    val colors = biobeatColors()
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier
@@ -284,12 +350,12 @@ fun LiveTimer(remainingLabel: String, phase: IntervalPhase) {
                 .background(phaseColor(phase))
                 .padding(horizontal = 14.dp, vertical = 6.dp),
         ) {
-            Text(phaseLabel(phase), color = Color.White, fontWeight = FontWeight.Bold)
+            Text(phaseLabel(phase), color = colors.onPrimary, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(12.dp))
         Text(
             remainingLabel,
-            color = NavyDeep,
+            color = colors.onBackground,
             fontSize = 56.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -313,11 +379,15 @@ private fun phaseLabel(phase: IntervalPhase): String = when (phase) {
     IntervalPhase.FREE_RUN -> "ריצה חופשית"
 }
 
-fun phaseColor(phase: IntervalPhase): Color = when (phase) {
-    IntervalPhase.WARMUP -> Color(0xFF0284C7)
-    IntervalPhase.RUN, IntervalPhase.FREE_RUN -> Cyan
-    IntervalPhase.WALK -> Green
-    IntervalPhase.COOLDOWN -> IndigoCalm
+@Composable
+fun phaseColor(phase: IntervalPhase): Color {
+    val colors = biobeatColors()
+    return when (phase) {
+        IntervalPhase.WARMUP -> colors.primary
+        IntervalPhase.RUN, IntervalPhase.FREE_RUN -> colors.primary
+        IntervalPhase.WALK -> colors.run
+        IntervalPhase.COOLDOWN -> IndigoCalm
+    }
 }
 
 @Composable
@@ -380,6 +450,7 @@ fun MetricGrid(
 
 @Composable
 private fun MetricCard(label: String, value: String, modifier: Modifier) {
+    val colors = biobeatColors()
     Column(
         modifier
             .clip(RoundedCornerShape(16.dp))
@@ -388,7 +459,7 @@ private fun MetricCard(label: String, value: String, modifier: Modifier) {
             .padding(horizontal = 12.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(value, color = NavyDeep, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+        Text(value, color = colors.onBackground, fontWeight = FontWeight.Bold, fontSize = 22.sp)
         Spacer(Modifier.height(4.dp))
         Text(label, color = TextMuted, fontSize = 12.sp)
     }
@@ -400,9 +471,10 @@ fun RouteMap(
     modifier: Modifier = Modifier,
     tiles: List<OsmTile> = emptyList(),
 ) {
-    Canvas(modifier.background(Color(0xFFE2E8F0), RoundedCornerShape(16.dp))) {
+    val colors = biobeatColors()
+    Canvas(modifier.background(colors.mapPlaceholder, RoundedCornerShape(16.dp))) {
         if (route.isEmpty()) {
-            drawCircle(Cyan.copy(alpha = 0.3f), radius = size.minDimension / 6f, center = center)
+            drawCircle(colors.primary.copy(alpha = 0.3f), radius = size.minDimension / 6f, center = center)
             return@Canvas
         }
         val lats = route.map { it.lat } + tiles.flatMap { listOf(it.north, it.south) }
@@ -435,22 +507,23 @@ fun RouteMap(
             val a = project(route[i - 1].lat, route[i - 1].lon)
             val b = project(route[i].lat, route[i].lon)
             val color = when (route[i].phase) {
-                IntervalPhase.RUN, IntervalPhase.FREE_RUN -> Amber
-                else -> Green
+                IntervalPhase.RUN, IntervalPhase.FREE_RUN -> colors.walk
+                else -> colors.run
             }
             drawLine(color, a, b, strokeWidth = 8f, cap = StrokeCap.Round)
         }
         val start = project(route.first().lat, route.first().lon)
         val end = project(route.last().lat, route.last().lon)
-        drawCircle(Green, radius = 12f, center = start)
-        drawCircle(NavyDeep, radius = 12f, center = end)
-        drawCircle(Color.White, radius = 5f, center = start)
-        drawCircle(Amber, radius = 5f, center = end)
+        drawCircle(colors.run, radius = 12f, center = start)
+        drawCircle(colors.onBackground, radius = 12f, center = end)
+        drawCircle(colors.logoMark, radius = 5f, center = start)
+        drawCircle(colors.walk, radius = 5f, center = end)
     }
 }
 
 @Composable
 fun StatChip(label: String, value: String) {
+    val colors = biobeatColors()
     Column(
         Modifier
             .clip(RoundedCornerShape(14.dp))
@@ -459,19 +532,20 @@ fun StatChip(label: String, value: String) {
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(value, color = NavyDeep, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text(value, color = colors.onBackground, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         Text(label, color = TextMuted, fontSize = 12.sp)
     }
 }
 
 @Composable
 fun AvatarBubble(emoji: String, colorHex: String, size: Dp = 42.dp) {
+    val colors = biobeatColors()
     val color = runCatching { Color(parseHex(colorHex)) }.getOrDefault(Cyan)
     Box(
         Modifier
             .size(size)
             .background(color, CircleShape)
-            .border(2.dp, Color.White, CircleShape),
+            .border(2.dp, colors.avatarRing, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Text(emoji, fontSize = 20.sp)
@@ -485,22 +559,24 @@ fun parseHex(hex: String): Long {
 
 @Composable
 fun SectionTitle(text: String) {
-    Text(text, color = NavyDeep, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(vertical = 4.dp))
+    Text(text, color = biobeatColors().onBackground, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(vertical = 4.dp))
 }
 
 @Composable
 fun KeyValueRow(label: String, value: String) {
+    val colors = biobeatColors()
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, color = TextMuted)
-        Text(value, color = NavyDeep, fontWeight = FontWeight.Bold)
+        Text(value, color = colors.onBackground, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
 fun WeeklyKmMeter(km: Double, goal: Double, workouts: Int) {
+    val colors = biobeatColors()
     val progress = if (goal <= 0.0) 0f else (km / goal).toFloat().coerceIn(0f, 1f)
     IceCard {
-        Text("אתגר שבועי של צוות ביוביט", fontWeight = FontWeight.Bold, color = NavyDeep)
+        Text("אתגר שבועי של צוות ביוביט", fontWeight = FontWeight.Bold, color = colors.onBackground)
         Spacer(Modifier.height(6.dp))
         Text("${formatMeter(km)} / ${formatMeter(goal)} ק\"מ · $workouts אימונים השבוע", color = TextMuted)
         Spacer(Modifier.height(10.dp))
@@ -536,6 +612,7 @@ data class PodiumMember(
 @Composable
 fun AthleticPodium(top: List<PodiumMember>) {
     if (top.isEmpty()) return
+    val colors = biobeatColors()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         top.take(3).forEachIndexed { index, member ->
             val medal = listOf("🥇", "🥈", "🥉")[index]
@@ -546,7 +623,7 @@ fun AthleticPodium(top: List<PodiumMember>) {
                     AvatarBubble(member.emoji, member.color)
                     Spacer(Modifier.width(10.dp))
                     Column {
-                        Text(member.name, fontWeight = FontWeight.Bold, color = NavyDeep)
+                        Text(member.name, fontWeight = FontWeight.Bold, color = colors.onBackground)
                         Text(member.detail, color = TextMuted, fontSize = 13.sp)
                     }
                 }
@@ -563,6 +640,7 @@ fun AthleticBottomBar(selected: Int, onSelect: (Int) -> Unit) {
             .fillMaxWidth()
             .background(CardIce)
             .border(1.dp, BorderSubtle)
+            .navigationBarsPadding()
             .padding(horizontal = 8.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
@@ -590,23 +668,25 @@ fun ShareWorkoutCard(
     runLine: String,
     walkLine: String? = null,
 ) {
+    val colors = biobeatColors()
     Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(NavyDeep)
+            .background(colors.shareCard)
+            .border(1.dp, colors.border, RoundedCornerShape(16.dp))
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("BIOBEAT RUN  ·  WALK THE TALK", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-        Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-        Text("מרחק $distance  ·  זמן $duration", color = Color.White, fontWeight = FontWeight.Bold)
-        Text(runLine, color = Color.White)
+        Text("BIOBEAT RUN  ·  WALK THE TALK", color = colors.onShareCard, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Text(title, color = colors.onShareCard, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+        Text("מרחק $distance  ·  זמן $duration", color = colors.onShareCard, fontWeight = FontWeight.Bold)
+        Text(runLine, color = colors.onShareCard)
         if (!walkLine.isNullOrBlank()) {
-            Text(walkLine, color = Color.White)
+            Text(walkLine, color = colors.onShareCard)
         }
         Spacer(Modifier.height(6.dp))
-        Text("הצטרפו ללוח המובילים ולהורדת האפליקציה:", color = Color.White, fontSize = 13.sp)
-        Text(LEADERBOARD_URL, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        Text("הצטרפו ללוח המובילים ולהורדת האפליקציה:", color = colors.onShareCard, fontSize = 13.sp)
+        Text(LEADERBOARD_URL, color = colors.onShareCard, fontWeight = FontWeight.Bold, fontSize = 13.sp)
     }
 }

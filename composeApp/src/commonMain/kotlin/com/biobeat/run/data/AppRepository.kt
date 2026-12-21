@@ -5,6 +5,7 @@ import com.biobeat.run.domain.CompletedWorkout
 import com.biobeat.run.domain.CustomWorkoutDraft
 import com.biobeat.run.domain.Gamification
 import com.biobeat.run.domain.SpeedStats
+import com.biobeat.run.domain.ThemeMode
 import com.biobeat.run.domain.UserProfile
 import com.biobeat.run.platform.FileStore
 import com.biobeat.run.platform.randomId
@@ -26,11 +27,13 @@ data class PersistedState(
     val cachedTeamPlan: List<TeamExtraWorkout> = emptyList(),
     val deviceId: String? = null,
     val awaitingProfileSetup: Boolean = false,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
 )
 
 class AppRepository(
     private val store: FileStore = FileStore(),
     private val api: BiobeatApi = BiobeatApi(),
+    private val themePreferences: ThemePreferences = ThemePreferences(store),
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = false }
     private val _state = MutableStateFlow(load())
@@ -40,13 +43,25 @@ class AppRepository(
     val workouts: List<CompletedWorkout> get() = _state.value.workouts
 
     private fun load(): PersistedState {
-        val raw = store.read(FILE) ?: return PersistedState()
-        return runCatching { json.decodeFromString<PersistedState>(raw) }.getOrDefault(PersistedState())
+        val raw = store.read(FILE)
+        val decoded = if (raw == null) {
+            PersistedState()
+        } else {
+            runCatching { json.decodeFromString<PersistedState>(raw) }.getOrDefault(PersistedState())
+        }
+        val themeFile = store.read(ThemePreferences.FILE)
+        val theme = if (themeFile != null) themePreferences.load() else decoded.themeMode
+        return decoded.copy(themeMode = theme)
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        persist(_state.value.copy(themeMode = mode))
     }
 
     private fun persist(next: PersistedState) {
         _state.value = next
         store.write(FILE, json.encodeToString(next))
+        themePreferences.save(next.themeMode)
     }
 
     fun saveProfile(profile: UserProfile) {
