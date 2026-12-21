@@ -709,11 +709,7 @@ private fun SummaryScreen(
                         newBadges.mapNotNull { Badges.byId(it) }.forEach { Text("${it.emoji} ${it.title(hebrew)}", color = biobeatColors().onBackground) }
                     }
                 }
-                var tiles by remember(workout.id) { mutableStateOf<List<OsmTile>>(emptyList()) }
-                LaunchedEffect(workout.id, workout.route.size) {
-                    tiles = loadOsmTiles(workout.route)
-                }
-                RouteMap(workout.route, Modifier.fillMaxWidth().height(220.dp), tiles)
+                RouteMap(workout.route, Modifier.fillMaxWidth().height(220.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     StatChip(strings.distance, formatDistanceKm(workout.totalDistanceMeters, hebrew))
                     StatChip(strings.duration, formatDuration(workout.durationSec))

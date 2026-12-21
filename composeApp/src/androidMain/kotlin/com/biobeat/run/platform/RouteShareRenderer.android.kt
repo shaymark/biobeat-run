@@ -73,6 +73,8 @@ actual fun renderRouteSharePng(spec: RouteShareImageSpec): ByteArray? {
             height = mapRect.height(),
             padding = 48f,
         )
+        val unit = width / 1080f
+        val haloColor = if (spec.dark) 0xB8000000 else 0xEBFFFFFF
         if (projection.points.size >= 2) {
             val path = Path()
             projection.points.forEachIndexed { index, point ->
@@ -80,17 +82,24 @@ actual fun renderRouteSharePng(spec: RouteShareImageSpec): ByteArray? {
                 val y = mapRect.top + point.y
                 if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
+            stroke.color = haloColor.toInt()
+            stroke.strokeWidth = 22f * unit
+            canvas.drawPath(path, stroke)
             stroke.color = palette.route.toInt()
-            stroke.strokeWidth = 12f
+            stroke.strokeWidth = 14f * unit
             canvas.drawPath(path, stroke)
         }
         projection.start?.let { start ->
+            fill.color = haloColor.toInt()
+            canvas.drawCircle(mapRect.left + start.x, mapRect.top + start.y, 22f * unit, fill)
             fill.color = palette.start.toInt()
-            canvas.drawCircle(mapRect.left + start.x, mapRect.top + start.y, 16f, fill)
+            canvas.drawCircle(mapRect.left + start.x, mapRect.top + start.y, 16f * unit, fill)
         }
         projection.end?.let { end ->
+            fill.color = haloColor.toInt()
+            canvas.drawCircle(mapRect.left + end.x, mapRect.top + end.y, 22f * unit, fill)
             fill.color = palette.end.toInt()
-            canvas.drawCircle(mapRect.left + end.x, mapRect.top + end.y, 16f, fill)
+            canvas.drawCircle(mapRect.left + end.x, mapRect.top + end.y, 16f * unit, fill)
         }
         canvas.restore()
 

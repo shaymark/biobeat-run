@@ -88,9 +88,20 @@ actual fun renderRouteSharePng(spec: RouteShareImageSpec): ByteArray? {
             height = mapHeight.toFloat(),
             padding = 48f,
         )
+        val unit = width / 1080.0
+        val halo = if (spec.dark) 0xB8000000 else 0xEBFFFFFF
         if (projection.points.size >= 2) {
+            CGContextSetStrokeColorWithColor(context, uiColor(halo).CGColor)
+            CGContextSetLineWidth(context, 22.0 * unit)
+            projection.points.forEachIndexed { index, point ->
+                val x = mapLeft + point.x
+                val y = mapTop + point.y
+                if (index == 0) CGContextMoveToPoint(context, x.toDouble(), y.toDouble())
+                else CGContextAddLineToPoint(context, x.toDouble(), y.toDouble())
+            }
+            CGContextStrokePath(context)
             CGContextSetStrokeColorWithColor(context, uiColor(palette.route).CGColor)
-            CGContextSetLineWidth(context, 12.0)
+            CGContextSetLineWidth(context, 14.0 * unit)
             projection.points.forEachIndexed { index, point ->
                 val x = mapLeft + point.x
                 val y = mapTop + point.y
@@ -100,17 +111,27 @@ actual fun renderRouteSharePng(spec: RouteShareImageSpec): ByteArray? {
             CGContextStrokePath(context)
         }
         projection.start?.let { start ->
+            CGContextSetFillColorWithColor(context, uiColor(halo).CGColor)
+            CGContextFillEllipseInRect(
+                context,
+                CGRectMake(mapLeft + start.x - 22.0 * unit, mapTop + start.y - 22.0 * unit, 44.0 * unit, 44.0 * unit),
+            )
             CGContextSetFillColorWithColor(context, uiColor(palette.start).CGColor)
             CGContextFillEllipseInRect(
                 context,
-                CGRectMake(mapLeft + start.x - 16.0, mapTop + start.y - 16.0, 32.0, 32.0),
+                CGRectMake(mapLeft + start.x - 16.0 * unit, mapTop + start.y - 16.0 * unit, 32.0 * unit, 32.0 * unit),
             )
         }
         projection.end?.let { end ->
+            CGContextSetFillColorWithColor(context, uiColor(halo).CGColor)
+            CGContextFillEllipseInRect(
+                context,
+                CGRectMake(mapLeft + end.x - 22.0 * unit, mapTop + end.y - 22.0 * unit, 44.0 * unit, 44.0 * unit),
+            )
             CGContextSetFillColorWithColor(context, uiColor(palette.end).CGColor)
             CGContextFillEllipseInRect(
                 context,
-                CGRectMake(mapLeft + end.x - 16.0, mapTop + end.y - 16.0, 32.0, 32.0),
+                CGRectMake(mapLeft + end.x - 16.0 * unit, mapTop + end.y - 16.0 * unit, 32.0 * unit, 32.0 * unit),
             )
         }
         CGContextRestoreGState(context)

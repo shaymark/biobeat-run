@@ -23,7 +23,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,6 +35,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
@@ -60,6 +65,10 @@ import com.biobeat.run.domain.appLanguageSelectorLabel
 import com.biobeat.run.domain.themeModeLabel
 import com.biobeat.run.generated.resources.Res
 import com.biobeat.run.generated.resources.biobeat_app_icon
+import kotlin.math.PI
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.max
 import org.jetbrains.compose.resources.painterResource
 
@@ -511,6 +520,9 @@ private fun MetricCard(label: String, value: String, modifier: Modifier) {
     }
 }
 
+internal const val ROUTE_VIEW_PADDING_FRACTION = 0.20
+internal const val ROUTE_VIEW_MIN_SPAN_DEGREES = 0.00065
+
 internal data class RouteMapTileBounds(
     val north: Double,
     val south: Double,
@@ -523,39 +535,74 @@ internal data class RouteMapProjection(
     val minLon: Double,
     val latSpan: Double,
     val lonSpan: Double,
-    val pad: Float = 28f,
+    val width: Float,
+    val height: Float,
 ) {
+    val maxLat: Double get() = minLat + latSpan
+    val maxLon: Double get() = minLon + lonSpan
+
     fun project(lat: Double, lon: Double, width: Float, height: Float): Offset {
-        val x = pad + ((lon - minLon) / lonSpan).toFloat() * (width - pad * 2)
-        val y = pad + (1f - ((lat - minLat) / latSpan).toFloat()) * (height - pad * 2)
-        return Offset(x, y)
+        val xNorm = if (lonSpan == 0.0) 0.5 else (lon - minLon) / lonSpan
+        val yNorm = if (latSpan == 0.0) 0.5 else (lat - minLat) / latSpan
+        return Offset(
+            (xNorm * width).toFloat(),
+            ((1.0 - yNorm) * height).toFloat(),
+        )
     }
 }
 
+@Suppress("UNUSED_PARAMETER")
 internal fun routeMapProjection(
     route: List<RoutePoint>,
+    width: Float,
+    height: Float,
     tiles: List<RouteMapTileBounds> = emptyList(),
 ): RouteMapProjection {
-    val lats = route.map { it.lat } + tiles.flatMap { listOf(it.north, it.south) }
-    val lons = route.map { it.lon } + tiles.flatMap { listOf(it.west, it.east) }
-    val minLat = lats.min()
-    val maxLat = lats.max()
-    val minLon = lons.min()
-    val maxLon = lons.max()
+    // Tile bounds are ignored on purpose. Fitting them zoomed a short route out
+    // to the OSM tile edges as soon as the tiles finished loading.
+    val canvasWidth = if (width > 0f) width else 1f
+    val canvasHeight = if (height > 0f) height else 1f
+    if (route.isEmpty()) {
+        return RouteMapProjection(
+            minLat = 0.0,
+            minLon = 0.0,
+            latSpan = ROUTE_VIEW_MIN_SPAN_DEGREES,
+            lonSpan = ROUTE_VIEW_MIN_SPAN_DEGREES,
+            width = canvasWidth,
+            height = canvasHeight,
+        )
+    }
+    val minRouteLat = route.minOf { it.lat }
+    val maxRouteLat = route.maxOf { it.lat }
+    val minRouteLon = route.minOf { it.lon }
+    val maxRouteLon = route.maxOf { it.lon }
+    val centerLat = (minRouteLat + maxRouteLat) / 2.0
+    val centerLon = (minRouteLon + maxRouteLon) / 2.0
+    val lonScale = cos(centerLat * PI / 180.0).let { scale ->
+        if (scale.isNaN() || scale < 0.01) 0.01 else scale
+    }
+    val contentFraction = 1.0 - 2.0 * ROUTE_VIEW_PADDING_FRACTION
+    val rawX = (maxRouteLon - minRouteLon) * lonScale
+    val rawY = maxRouteLat - minRouteLat
+    var viewX = max(rawX, ROUTE_VIEW_MIN_SPAN_DEGREES) / contentFraction
+    var viewY = max(rawY, ROUTE_VIEW_MIN_SPAN_DEGREES) / contentFraction
+    val canvasAspect = canvasWidth.toDouble() / canvasHeight.toDouble()
+    if (viewX / viewY < canvasAspect) {
+        viewX = viewY * canvasAspect
+    } else {
+        viewY = viewX / canvasAspect
+    }
+    val latSpan = viewY
+    val lonSpan = viewX / lonScale
     return RouteMapProjection(
-        minLat = minLat,
-        minLon = minLon,
-        latSpan = max(0.0003, maxLat - minLat),
-        lonSpan = max(0.0003, maxLon - minLon),
+        minLat = centerLat - latSpan / 2.0,
+        minLon = centerLon - lonSpan / 2.0,
+        latSpan = latSpan,
+        lonSpan = lonSpan,
+        width = canvasWidth,
+        height = canvasHeight,
     )
 }
-
-internal fun OsmTile.bounds(): RouteMapTileBounds = RouteMapTileBounds(
-    north = north,
-    south = south,
-    west = west,
-    east = east,
-)
 
 internal fun rasterizeRouteMap(
     width: Int,
@@ -588,22 +635,32 @@ private fun DrawScope.drawRouteMap(
         drawCircle(colors.primary.copy(alpha = 0.3f), radius = size.minDimension / 6f, center = center)
         return
     }
-    val projection = routeMapProjection(route, tiles.map { it.bounds() })
+    val projection = routeMapProjection(route, size.width, size.height)
     clipRect {
         tiles.forEach { tile ->
             val topLeft = projection.project(tile.north, tile.west, size.width, size.height)
             val bottomRight = projection.project(tile.south, tile.east, size.width, size.height)
+            val left = floor(topLeft.x).toInt()
+            val top = floor(topLeft.y).toInt()
+            val right = ceil(bottomRight.x).toInt()
+            val bottom = ceil(bottomRight.y).toInt()
             drawImage(
                 image = tile.bitmap,
-                dstOffset = IntOffset(topLeft.x.toInt(), topLeft.y.toInt()),
+                dstOffset = IntOffset(left, top),
                 dstSize = IntSize(
-                    (bottomRight.x - topLeft.x).toInt().coerceAtLeast(1),
-                    (bottomRight.y - topLeft.y).toInt().coerceAtLeast(1),
+                    (right - left).coerceAtLeast(1),
+                    (bottom - top).coerceAtLeast(1),
                 ),
+                filterQuality = FilterQuality.Medium,
             )
         }
     }
     val halo = if (colors.isDark) Color.Black.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.92f)
+    val haloWidth = 7.dp.toPx()
+    val lineWidth = 4.5.dp.toPx()
+    val markerHalo = 8.dp.toPx()
+    val markerFill = 6.dp.toPx()
+    val markerDot = 2.5.dp.toPx()
     for (i in 1 until route.size) {
         val a = projection.project(route[i - 1].lat, route[i - 1].lon, size.width, size.height)
         val b = projection.project(route[i].lat, route[i].lon, size.width, size.height)
@@ -611,17 +668,17 @@ private fun DrawScope.drawRouteMap(
             IntervalPhase.RUN, IntervalPhase.FREE_RUN -> colors.walk
             else -> colors.run
         }
-        drawLine(halo, a, b, strokeWidth = 14f, cap = StrokeCap.Round)
-        drawLine(color, a, b, strokeWidth = 8f, cap = StrokeCap.Round)
+        drawLine(halo, a, b, strokeWidth = haloWidth, cap = StrokeCap.Round)
+        drawLine(color, a, b, strokeWidth = lineWidth, cap = StrokeCap.Round)
     }
     val start = projection.project(route.first().lat, route.first().lon, size.width, size.height)
     val end = projection.project(route.last().lat, route.last().lon, size.width, size.height)
-    drawCircle(halo, radius = 15f, center = start)
-    drawCircle(halo, radius = 15f, center = end)
-    drawCircle(colors.run, radius = 12f, center = start)
-    drawCircle(colors.onBackground, radius = 12f, center = end)
-    drawCircle(colors.logoMark, radius = 5f, center = start)
-    drawCircle(colors.walk, radius = 5f, center = end)
+    drawCircle(halo, radius = markerHalo, center = start)
+    drawCircle(halo, radius = markerHalo, center = end)
+    drawCircle(colors.run, radius = markerFill, center = start)
+    drawCircle(colors.onBackground, radius = markerFill, center = end)
+    drawCircle(colors.logoMark, radius = markerDot, center = start)
+    drawCircle(colors.walk, radius = markerDot, center = end)
 }
 
 @Composable
@@ -641,12 +698,22 @@ fun RouteMap(
         val widthPx = constraints.maxWidth
         val heightPx = constraints.maxHeight
         if (widthPx <= 0 || heightPx <= 0) return@BoxWithConstraints
-        val bitmap = remember(route, tiles, colors, widthPx, heightPx, density, layoutDirection) {
+        var loadedTiles by remember(route, widthPx, heightPx) { mutableStateOf(tiles) }
+        LaunchedEffect(route, widthPx, heightPx, tiles) {
+            loadedTiles = if (tiles.isNotEmpty()) {
+                tiles
+            } else if (route.isEmpty()) {
+                emptyList()
+            } else {
+                loadOsmTiles(route, widthPx.toFloat(), heightPx.toFloat())
+            }
+        }
+        val bitmap = remember(route, loadedTiles, colors, widthPx, heightPx, density, layoutDirection) {
             rasterizeRouteMap(
                 width = widthPx,
                 height = heightPx,
                 route = route,
-                tiles = tiles,
+                tiles = loadedTiles,
                 colors = colors,
                 density = density,
                 layoutDirection = layoutDirection,
