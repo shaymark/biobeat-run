@@ -1,0 +1,211 @@
+package com.biobeat.run.domain
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class IntervalPhase {
+    WARMUP,
+    RUN,
+    WALK,
+    COOLDOWN,
+    FREE_RUN,
+}
+
+@Serializable
+enum class WorkoutKind {
+    PLAN,
+    CUSTOM,
+    FREE_RUN,
+    TEAM_EXTRA,
+}
+
+@Serializable
+data class IntervalSpec(
+    val phase: IntervalPhase,
+    val durationSec: Int,
+    val setIndex: Int? = null,
+    val totalSets: Int? = null,
+)
+
+@Serializable
+data class WorkoutDefinition(
+    val id: String,
+    val titleHe: String,
+    val subtitleHe: String = "",
+    val kind: WorkoutKind = WorkoutKind.PLAN,
+    val week: Int? = null,
+    val day: Int? = null,
+    val runMin: Int = 0,
+    val walkMin: Int = 0,
+    val repeats: Int = 0,
+    val warmupMin: Int = 0,
+    val cooldownMin: Int = 0,
+    val continuousRunMin: Int = 0,
+    val totalMin: Int = 0,
+    val runTotalMin: Int = 0,
+    val isGroup: Boolean = false,
+    val isAssessment: Boolean = false,
+    val isFlexible: Boolean = false,
+    val notesHe: String = "",
+    val includeWarmupCooldown: Boolean = true,
+) {
+    fun buildIntervals(withWarmupCooldown: Boolean = includeWarmupCooldown): List<IntervalSpec> {
+        if (kind == WorkoutKind.FREE_RUN) {
+            return listOf(IntervalSpec(IntervalPhase.FREE_RUN, durationSec = Int.MAX_VALUE / 4))
+        }
+        val intervals = mutableListOf<IntervalSpec>()
+        val warmup = if (withWarmupCooldown) warmupMin else 0
+        val cooldown = if (withWarmupCooldown) cooldownMin else 0
+        if (warmup > 0) {
+            intervals += IntervalSpec(IntervalPhase.WARMUP, warmup * 60)
+        }
+        if (continuousRunMin > 0) {
+            intervals += IntervalSpec(IntervalPhase.RUN, continuousRunMin * 60, setIndex = 1, totalSets = 1)
+        } else {
+            repeat(repeats.coerceAtLeast(0)) { index ->
+                if (runMin > 0) {
+                    intervals += IntervalSpec(
+                        phase = IntervalPhase.RUN,
+                        durationSec = runMin * 60,
+                        setIndex = index + 1,
+                        totalSets = repeats,
+                    )
+                }
+                if (walkMin > 0) {
+                    intervals += IntervalSpec(
+                        phase = IntervalPhase.WALK,
+                        durationSec = walkMin * 60,
+                        setIndex = index + 1,
+                        totalSets = repeats,
+                    )
+                }
+            }
+        }
+        if (cooldown > 0) {
+            intervals += IntervalSpec(IntervalPhase.COOLDOWN, cooldown * 60)
+        }
+        return intervals
+    }
+}
+
+@Serializable
+data class RoutePoint(
+    val lat: Double,
+    val lon: Double,
+    val phase: IntervalPhase,
+    val timestampMs: Long,
+)
+
+@Serializable
+data class CompletedWorkout(
+    val id: String,
+    val definitionId: String,
+    val titleHe: String,
+    val kind: WorkoutKind,
+    val startedAtMs: Long,
+    val endedAtMs: Long,
+    val durationSec: Int,
+    val totalDistanceMeters: Double,
+    val runDistanceMeters: Double,
+    val walkDistanceMeters: Double,
+    val runDurationSec: Int,
+    val walkDurationSec: Int,
+    val outdoor: Boolean,
+    val route: List<RoutePoint> = emptyList(),
+    val week: Int? = null,
+    val day: Int? = null,
+    val synced: Boolean = false,
+    val remoteId: String? = null,
+    val kudosCount: Int = 0,
+)
+
+@Serializable
+data class UserProfile(
+    val name: String,
+    val department: String = "",
+    val avatarEmoji: String = "🏃",
+    val avatarColor: String = "#00B4D8",
+    val deviceId: String,
+    val token: String? = null,
+    val userId: String? = null,
+)
+
+@Serializable
+data class CustomWorkoutDraft(
+    val id: String,
+    val title: String,
+    val warmupMin: Int,
+    val runMin: Int,
+    val walkMin: Int,
+    val repeats: Int,
+    val cooldownMin: Int,
+)
+
+fun CustomWorkoutDraft.toDefinition(): WorkoutDefinition {
+    val intervalMin = (runMin + walkMin) * repeats
+    return WorkoutDefinition(
+        id = id,
+        titleHe = title,
+        subtitleHe = "אימון מותאם אישית",
+        kind = WorkoutKind.CUSTOM,
+        runMin = runMin,
+        walkMin = walkMin,
+        repeats = repeats,
+        warmupMin = warmupMin,
+        cooldownMin = cooldownMin,
+        totalMin = warmupMin + intervalMin + cooldownMin,
+        runTotalMin = runMin * repeats,
+        includeWarmupCooldown = true,
+    )
+}
+
+data class SpeedStats(
+    val distanceMeters: Double,
+    val durationSec: Int,
+) {
+    val kmh: Double
+        get() = if (durationSec <= 0) 0.0 else (distanceMeters / 1000.0) / (durationSec / 3600.0)
+
+    val paceMinPerKm: Double
+        get() = if (distanceMeters <= 1.0) 0.0 else (durationSec / 60.0) / (distanceMeters / 1000.0)
+}
+
+fun formatPace(paceMinPerKm: Double): String {
+    if (paceMinPerKm <= 0.0 || paceMinPerKm.isNaN() || paceMinPerKm.isInfinite()) return "—"
+    val totalSec = (paceMinPerKm * 60).toInt()
+    val min = totalSec / 60
+    val sec = totalSec % 60
+    return "$min:${sec.toString().padStart(2, '0')} דק'/ק\"מ"
+}
+
+fun formatKmh(kmh: Double): String {
+    if (kmh <= 0.0 || kmh.isNaN()) return "—"
+    val rounded = (kmh * 10).toInt() / 10.0
+    return "$rounded קמ\"ש"
+}
+
+fun formatDistanceKm(meters: Double): String {
+    val km = meters / 1000.0
+    val rounded = (km * 100).toInt() / 100.0
+    return "$rounded ק\"מ"
+}
+
+fun formatDuration(totalSec: Int): String {
+    val sec = totalSec.coerceAtLeast(0)
+    val h = sec / 3600
+    val m = (sec % 3600) / 60
+    val s = sec % 60
+    return if (h > 0) {
+        "$h:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}"
+    } else {
+        "${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}"
+    }
+}
+
+fun phaseLabelHe(phase: IntervalPhase): String = when (phase) {
+    IntervalPhase.WARMUP -> "חימום"
+    IntervalPhase.RUN -> "ריצה קלה"
+    IntervalPhase.WALK -> "הליכה"
+    IntervalPhase.COOLDOWN -> "שחרור"
+    IntervalPhase.FREE_RUN -> "ריצה חופשית"
+}

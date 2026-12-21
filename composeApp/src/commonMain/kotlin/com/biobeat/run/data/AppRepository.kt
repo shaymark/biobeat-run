@@ -1,0 +1,195 @@
+package com.biobeat.run.data
+
+import com.biobeat.run.domain.CompletedWorkout
+import com.biobeat.run.domain.CustomWorkoutDraft
+import com.biobeat.run.domain.Gamification
+import com.biobeat.run.domain.SpeedStats
+import com.biobeat.run.domain.UserProfile
+import com.biobeat.run.platform.FileStore
+import com.biobeat.run.platform.randomId
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class PersistedState(
+    val profile: UserProfile? = null,
+    val workouts: List<CompletedWorkout> = emptyList(),
+    val customWorkouts: List<CustomWorkoutDraft> = emptyList(),
+    val unlockedBadges: Set<String> = emptySet(),
+    val kudosGiven: Int = 0,
+    val queuedWorkoutIds: List<String> = emptyList(),
+    val cachedLeaderboard: LeaderboardResponse? = null,
+    val cachedTeamPlan: List<TeamExtraWorkout> = emptyList(),
+)
+
+class AppRepository(
+    private val store: FileStore = FileStore(),
+    private val api: BiobeatApi = BiobeatApi(),
+) {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = false }
+    private val _state = MutableStateFlow(load())
+    val state: StateFlow<PersistedState> = _state
+
+    val profile: UserProfile? get() = _state.value.profile
+    val workouts: List<CompletedWorkout> get() = _state.value.workouts
+
+    private fun load(): PersistedState {
+        val raw = store.read(FILE) ?: return PersistedState()
+        return runCatching { json.decodeFromString<PersistedState>(raw) }.getOrDefault(PersistedState())
+    }
+
+    private fun persist(next: PersistedState) {
+        _state.value = next
+        store.write(FILE, json.encodeToString(next))
+    }
+
+    fun saveProfile(profile: UserProfile) {
+        persist(_state.value.copy(profile = profile))
+    }
+
+    fun saveCustomWorkout(draft: CustomWorkoutDraft) {
+        val list = _state.value.customWorkouts.filterNot { it.id == draft.id } + draft
+        val unlocked = Gamification.unlock(_state.value.workouts, list.size, _state.value.kudosGiven, _state.value.unlockedBadges)
+        persist(_state.value.copy(customWorkouts = list, unlockedBadges = unlocked))
+    }
+
+    fun addWorkout(workout: CompletedWorkout): Set<String> {
+        val workouts = (_state.value.workouts + workout).sortedByDescending { it.startedAtMs }
+        val before = _state.value.unlockedBadges
+        val unlocked = Gamification.unlock(workouts, _state.value.customWorkouts.size, _state.value.kudosGiven, before)
+        persist(
+            _state.value.copy(
+                workouts = workouts,
+                unlockedBadges = unlocked,
+                queuedWorkoutIds = (_state.value.queuedWorkoutIds + workout.id).distinct(),
+            ),
+        )
+        return unlocked - before
+    }
+
+    fun markKudosGiven() {
+        val kudos = _state.value.kudosGiven + 1
+        val unlocked = Gamification.unlock(_state.value.workouts, _state.value.customWorkouts.size, kudos, _state.value.unlockedBadges)
+        persist(_state.value.copy(kudosGiven = kudos, unlockedBadges = unlocked))
+    }
+
+    suspend fun joinIfNeeded(): Boolean {
+        val profile = _state.value.profile ?: return false
+        if (!profile.token.isNullOrBlank()) return true
+        return runCatching {
+            val response = api.join(
+                JoinRequest(
+                    name = profile.name,
+                    department = profile.department,
+                    avatarEmoji = profile.avatarEmoji,
+                    avatarColor = profile.avatarColor,
+                    deviceId = profile.deviceId,
+                ),
+            )
+            saveProfile(profile.copy(token = response.token, userId = response.user.id))
+            true
+        }.getOrDefault(false)
+    }
+
+    suspend fun syncPending(): Boolean {
+        joinIfNeeded()
+        val token = _state.value.profile?.token ?: return false
+        var ok = true
+        val queued = _state.value.queuedWorkoutIds.toList()
+        queued.forEach { id ->
+            val workout = _state.value.workouts.find { it.id == id } ?: return@forEach
+            val run = SpeedStats(workout.runDistanceMeters, workout.runDurationSec)
+            val walk = SpeedStats(workout.walkDistanceMeters, workout.walkDurationSec)
+            val result = runCatching {
+                api.syncWorkout(
+                    token,
+                    WorkoutSyncRequest(
+                        localId = workout.id,
+                        titleHe = workout.titleHe,
+                        definitionId = workout.definitionId,
+                        kind = workout.kind.name,
+                        startedAtMs = workout.startedAtMs,
+                        endedAtMs = workout.endedAtMs,
+                        durationSec = workout.durationSec,
+                        totalDistanceMeters = workout.totalDistanceMeters,
+                        runDistanceMeters = workout.runDistanceMeters,
+                        walkDistanceMeters = workout.walkDistanceMeters,
+                        runDurationSec = workout.runDurationSec,
+                        walkDurationSec = workout.walkDurationSec,
+                        avgRunKmh = run.kmh,
+                        avgWalkKmh = walk.kmh,
+                        outdoor = workout.outdoor,
+                        week = workout.week,
+                        day = workout.day,
+                    ),
+                )
+            }
+            if (result.isSuccess) {
+                val remoteId = result.getOrNull()?.id
+                persist(
+                    _state.value.copy(
+                        workouts = _state.value.workouts.map {
+                            if (it.id == id) it.copy(synced = true, remoteId = remoteId ?: it.remoteId) else it
+                        },
+                        queuedWorkoutIds = _state.value.queuedWorkoutIds.filterNot { it == id },
+                    ),
+                )
+            } else {
+                ok = false
+            }
+        }
+        return ok
+    }
+
+    suspend fun refreshSocial(): LeaderboardResponse? {
+        val remote = runCatching { api.leaderboard() }.getOrNull()
+        if (remote != null) {
+            persist(_state.value.copy(cachedLeaderboard = remote))
+        }
+        return remote ?: _state.value.cachedLeaderboard
+    }
+
+    suspend fun refreshTeamPlan(): List<TeamExtraWorkout> {
+        val remote = runCatching { api.teamPlan().workouts }.getOrNull()
+        if (remote != null) persist(_state.value.copy(cachedTeamPlan = remote))
+        return remote ?: _state.value.cachedTeamPlan
+    }
+
+    suspend fun sendKudos(workoutId: String): KudosResponse? {
+        joinIfNeeded()
+        val token = _state.value.profile?.token ?: return null
+        val response = runCatching { api.kudos(token, workoutId) }.getOrNull()
+        if (response != null) markKudosGiven()
+        return response
+    }
+
+    suspend fun publishTeamWorkout(draft: CustomWorkoutDraft): Boolean {
+        joinIfNeeded()
+        val token = _state.value.profile?.token ?: return false
+        return runCatching {
+            api.addTeamWorkout(
+                token,
+                CreateTeamWorkoutRequest(
+                    title = draft.title,
+                    warmupMin = draft.warmupMin,
+                    runMin = draft.runMin,
+                    walkMin = draft.walkMin,
+                    repeats = draft.repeats,
+                    cooldownMin = draft.cooldownMin,
+                ),
+            )
+            refreshTeamPlan()
+            true
+        }.getOrDefault(false)
+    }
+
+    fun newDeviceId(): String = _state.value.profile?.deviceId ?: randomId()
+
+    companion object {
+        private const val FILE = "biobeat-run-state.json"
+    }
+}
