@@ -1,6 +1,7 @@
 package com.biobeat.run.platform
 
 import android.annotation.SuppressLint
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -138,25 +139,31 @@ actual fun stopWorkoutKeepAlive() {
     WorkoutForegroundService.stop(BiobeatApp.instance)
 }
 
-actual fun shareWorkout(title: String, text: String, imagePng: ByteArray?) {
+actual fun shareWorkout(title: String, text: String, imagePng: ByteArray?, imageFileName: String) {
     val context = BiobeatApp.instance
     val intent = Intent(Intent.ACTION_SEND).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         putExtra(Intent.EXTRA_SUBJECT, title)
         putExtra(Intent.EXTRA_TEXT, text)
         if (imagePng != null) {
-            val dir = File(context.cacheDir, "share").apply { mkdirs() }
-            val file = File(dir, "biobeat-workout.png")
+            val dir = File(context.cacheDir, "shared_routes").apply { mkdirs() }
+            val safeName = imageFileName.substringAfterLast('/').ifBlank { "route.png" }
+            val file = File(dir, safeName)
             file.writeBytes(imagePng)
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri("route", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } else {
             type = "text/plain"
         }
     }
-    context.startActivity(Intent.createChooser(intent, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    val chooser = Intent.createChooser(intent, title).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(chooser)
 }
 
 actual fun openUrl(url: String) {

@@ -2,6 +2,7 @@ package com.biobeat.run.platform
 
 import com.biobeat.run.domain.IntervalPhase
 import com.biobeat.run.domain.RoutePoint
+import com.biobeat.run.domain.RouteShareImageSpec
 
 expect fun currentTimeMillis(): Long
 
@@ -30,7 +31,9 @@ expect fun startWorkoutKeepAlive(status: String)
 expect fun updateWorkoutKeepAlive(status: String)
 expect fun stopWorkoutKeepAlive()
 
-expect fun shareWorkout(title: String, text: String, imagePng: ByteArray?)
+expect fun shareWorkout(title: String, text: String, imagePng: ByteArray?, imageFileName: String = "route.png")
+
+expect fun renderRouteSharePng(spec: RouteShareImageSpec): ByteArray?
 
 expect fun openUrl(url: String)
 

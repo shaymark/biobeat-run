@@ -62,10 +62,12 @@ import com.biobeat.run.domain.formatPace
 import com.biobeat.run.domain.overallAverageKmh
 import com.biobeat.run.domain.phaseLabelHe
 import com.biobeat.run.domain.toDefinition
+import com.biobeat.run.domain.toRouteShareImageSpec
 import com.biobeat.run.platform.PlatformBackHandler
 import com.biobeat.run.platform.currentTimeMillis
 import com.biobeat.run.platform.openUrl
 import com.biobeat.run.platform.randomId
+import com.biobeat.run.platform.renderRouteSharePng
 import com.biobeat.run.platform.shareWorkout
 import com.biobeat.run.workout.WorkoutRuntime
 import kotlinx.coroutines.delay
@@ -153,6 +155,8 @@ fun BiobeatRunApp() {
                 }
             }
         }
+
+        val shareDarkTheme = biobeatColors().isDark
 
         fun goBack() {
             if (confirmLeaveWorkout) {
@@ -290,13 +294,13 @@ fun BiobeatRunApp() {
             is Overlay.Summary -> SummaryScreen(
                 workout = current.workout,
                 newBadges = current.newBadges,
-                onShare = { shareCompleted(current.workout) },
+                onShare = { shareCompleted(current.workout, shareDarkTheme) },
                 onDone = { overlay = Overlay.None },
             )
             is Overlay.HistoryDetail -> SummaryScreen(
                 workout = current.workout,
                 newBadges = emptySet(),
-                onShare = { shareCompleted(current.workout) },
+                onShare = { shareCompleted(current.workout, shareDarkTheme) },
                 onDone = { overlay = Overlay.None },
             )
             Overlay.Custom -> CustomWorkoutScreen(
@@ -350,7 +354,7 @@ private fun daysUntilMarathon(): Int {
     return (remaining / 86_400_000L).toInt().coerceAtLeast(0)
 }
 
-private fun shareCompleted(workout: CompletedWorkout) {
+private fun shareCompleted(workout: CompletedWorkout, dark: Boolean) {
     val run = SpeedStats(workout.runDistanceMeters, workout.runDurationSec)
     val walk = SpeedStats(workout.walkDistanceMeters, workout.walkDurationSec)
     val text = buildString {
@@ -369,7 +373,12 @@ private fun shareCompleted(workout: CompletedWorkout) {
         appendLine("הבריאות מתחילה בנו")
         appendLine("הצטרפו ללוח המובילים ולהורדת האפליקציה: $LEADERBOARD_URL")
     }
-    shareWorkout("Biobeat Run", text, null)
+    val imagePng = if (workout.route.isNotEmpty()) {
+        renderRouteSharePng(workout.toRouteShareImageSpec(dark))
+    } else {
+        null
+    }
+    shareWorkout("Biobeat Run", text, imagePng, workout.toRouteShareImageSpec(dark).fileName)
 }
 
 @Composable

@@ -1,16 +1,20 @@
 package com.biobeat.run.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -27,7 +31,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
@@ -39,6 +45,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.biobeat.run.domain.AuthValidation
+import com.biobeat.run.domain.Avatars
 import com.biobeat.run.domain.ThemeMode
 import com.biobeat.run.domain.TrainingPlan
 import com.biobeat.run.domain.UserProfile
@@ -231,11 +238,12 @@ fun ProfileEditorScreen(
 ) {
     var name by remember { mutableStateOf(profile?.name.orEmpty()) }
     var department by remember { mutableStateOf(profile?.department.orEmpty()) }
-    var emoji by remember { mutableStateOf(profile?.avatarEmoji ?: "🏃") }
+    var emoji by remember {
+        mutableStateOf(profile?.avatarEmoji?.takeIf { it.isNotBlank() } ?: Avatars.DEFAULT)
+    }
     var color by remember { mutableStateOf(profile?.avatarColor ?: "#0099BC") }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
-    val emojis = listOf("🏃", "🚶", "💪", "🔥", "⭐", "🌟", "🎯", "❤️")
     val colors = listOf("#0099BC", "#D97706", "#16A34A", "#1E293B", "#6366F1")
     val scope = rememberCoroutineScope()
 
@@ -281,25 +289,28 @@ fun ProfileEditorScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text("בחרו אווטאר", fontWeight = FontWeight.Bold, color = biobeatColors().onBackground)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    emojis.forEach { item ->
-                        Text(
-                            item,
-                            fontSize = 26.sp,
-                            modifier = Modifier
-                                .clickable { emoji = item }
-                                .background(if (emoji == item) RunCyanSoft else CardIce, RoundedCornerShape(12.dp))
-                                .padding(8.dp),
-                        )
-                    }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    AvatarBubble(emoji, color, size = 48.dp)
+                    Text("האווטאר שנבחר", color = TextMuted, fontSize = 14.sp)
                 }
+                AvatarPicker(selected = emoji, onSelect = { emoji = it })
+                Text("בחרו צבע", fontWeight = FontWeight.Bold, color = biobeatColors().onBackground)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     colors.forEach { item ->
+                        val selected = color == item
                         Box(
                             Modifier
-                                .width(36.dp)
-                                .height(36.dp)
-                                .background(Color(parseHex(item)), RoundedCornerShape(18.dp))
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Color(parseHex(item)), RoundedCornerShape(20.dp))
+                                .border(
+                                    width = if (selected) 3.dp else 1.dp,
+                                    color = if (selected) Cyan else BorderSubtle,
+                                    shape = RoundedCornerShape(20.dp),
+                                )
                                 .clickable { color = item },
                         )
                     }
@@ -325,4 +336,38 @@ fun ProfileEditorScreen(
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AvatarPicker(
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    val choices = remember(selected) { Avatars.pickerChoices(selected) }
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        choices.forEach { item ->
+            val isSelected = selected == item
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (isSelected) RunCyanSoft else CardIce)
+                    .border(
+                        width = if (isSelected) 2.dp else 1.dp,
+                        color = if (isSelected) Cyan else BorderSubtle,
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                    .clickable { onSelect(item) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(item, fontSize = 24.sp, textAlign = TextAlign.Center)
+            }
+        }
+    }
+    Spacer(Modifier.height(4.dp))
 }

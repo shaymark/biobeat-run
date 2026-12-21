@@ -32,6 +32,7 @@ import platform.Foundation.timeIntervalSince1970
 import platform.Foundation.writeToFile
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
+import platform.UIKit.UIImage
 import platform.UIKit.UIImpactFeedbackGenerator
 import platform.UIKit.UIImpactFeedbackStyle
 import platform.darwin.NSObject
@@ -135,16 +136,22 @@ actual fun updateWorkoutKeepAlive(status: String) = Unit
 actual fun stopWorkoutKeepAlive() = Unit
 
 @OptIn(ExperimentalForeignApi::class)
-actual fun shareWorkout(title: String, text: String, imagePng: ByteArray?) {
-    val items = mutableListOf<Any>(text)
+actual fun shareWorkout(title: String, text: String, imagePng: ByteArray?, imageFileName: String) {
+    val items = mutableListOf<Any>()
     if (imagePng != null) {
-        val path = NSTemporaryDirectory() + "biobeat-workout.png"
         imagePng.usePinned { pinned ->
             val data = NSData.create(bytes = pinned.addressOf(0), length = imagePng.size.toULong())
-            data.writeToFile(path, atomically = true)
+            val image = UIImage.imageWithData(data)
+            if (image != null) {
+                items += image
+            } else {
+                val path = NSTemporaryDirectory() + imageFileName.substringAfterLast('/').ifBlank { "route.png" }
+                data.writeToFile(path, atomically = true)
+                items += NSURL.fileURLWithPath(path)
+            }
         }
-        items += NSURL.fileURLWithPath(path)
     }
+    items += text
     val controller = UIActivityViewController(activityItems = items, applicationActivities = null)
     val root = UIApplication.sharedApplication.keyWindow?.rootViewController
     root?.presentViewController(controller, animated = true, completion = null)
