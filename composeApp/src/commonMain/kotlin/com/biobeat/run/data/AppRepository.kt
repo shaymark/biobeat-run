@@ -32,16 +32,66 @@ data class PersistedState(
     val cachedTeamPlan: List<TeamExtraWorkout> = emptyList(),
     val deviceId: String? = null,
     val awaitingProfileSetup: Boolean = false,
+    val needsReauth: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
 )
 
-class AppRepository(
-    private val store: FileStore = FileStore(),
-    private val api: BiobeatApi = BiobeatApi(),
-    private val themePreferences: ThemePreferences = ThemePreferences(store),
-    private val languagePreferences: LanguagePreferences = LanguagePreferences(store),
+internal fun recoverUnverifiedWorkouts(state: PersistedState): PersistedState {
+    val unverifiedIds = state.workouts
+        .filter { it.remoteId.isNullOrBlank() }
+        .map { it.id }
+    val fixedWorkouts = state.workouts.map { w ->
+        if (w.remoteId.isNullOrBlank() && w.synced) w.copy(synced = false) else w
+    }
+    val mergedQueue = (state.queuedWorkoutIds + unverifiedIds)
+        .filter { id -> fixedWorkouts.any { it.id == id && it.remoteId.isNullOrBlank() } }
+        .distinct()
+    return if (fixedWorkouts == state.workouts && mergedQueue == state.queuedWorkoutIds) {
+        state
+    } else {
+        state.copy(workouts = fixedWorkouts, queuedWorkoutIds = mergedQueue)
+    }
+}
+
+class AppRepository private constructor(
+    private val readFile: (String) -> String?,
+    private val writeFile: (String, String) -> Unit,
+    private val api: BiobeatApi,
+    private val loadTheme: () -> ThemeMode,
+    private val saveTheme: (ThemeMode) -> Unit,
+    private val loadLanguage: () -> AppLanguage,
+    private val saveLanguage: (AppLanguage) -> Unit,
 ) {
+    constructor(
+        store: FileStore = FileStore(),
+        api: BiobeatApi = BiobeatApi(),
+        themePreferences: ThemePreferences = ThemePreferences(store),
+        languagePreferences: LanguagePreferences = LanguagePreferences(store),
+    ) : this(
+        readFile = { store.read(it) },
+        writeFile = { name, content -> store.write(name, content) },
+        api = api,
+        loadTheme = { themePreferences.load() },
+        saveTheme = { themePreferences.save(it) },
+        loadLanguage = { languagePreferences.load() },
+        saveLanguage = { languagePreferences.save(it) },
+    )
+
+    internal constructor(
+        readFile: (String) -> String?,
+        writeFile: (String, String) -> Unit,
+        api: BiobeatApi,
+    ) : this(
+        readFile = readFile,
+        writeFile = writeFile,
+        api = api,
+        loadTheme = { decodeThemePreference(readFile(ThemePreferences.FILE)) },
+        saveTheme = { writeFile(ThemePreferences.FILE, encodeThemePreference(it)) },
+        loadLanguage = { decodeLanguagePreference(readFile(LanguagePreferences.FILE)) },
+        saveLanguage = { writeFile(LanguagePreferences.FILE, encodeLanguagePreference(it)) },
+    )
+
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = false }
     private val _state = MutableStateFlow(load())
     val state: StateFlow<PersistedState> = _state
@@ -50,18 +100,18 @@ class AppRepository(
     val workouts: List<CompletedWorkout> get() = _state.value.workouts
 
     private fun load(): PersistedState {
-        val raw = store.read(FILE)
+        val raw = readFile(FILE)
         val decoded = if (raw == null) {
             PersistedState()
         } else {
             runCatching { json.decodeFromString<PersistedState>(raw) }.getOrDefault(PersistedState())
         }
-        val themeFile = store.read(ThemePreferences.FILE)
-        val theme = if (themeFile != null) themePreferences.load() else decoded.themeMode
-        val languageFile = store.read(LanguagePreferences.FILE)
-        val language = if (languageFile != null) languagePreferences.load() else decoded.appLanguage
+        val themeFile = readFile(ThemePreferences.FILE)
+        val theme = if (themeFile != null) loadTheme() else decoded.themeMode
+        val languageFile = readFile(LanguagePreferences.FILE)
+        val language = if (languageFile != null) loadLanguage() else decoded.appLanguage
         AppLocale.preference = language
-        return decoded.copy(themeMode = theme, appLanguage = language)
+        return recoverUnverifiedWorkouts(decoded.copy(themeMode = theme, appLanguage = language))
     }
 
     fun setThemeMode(mode: ThemeMode) {
@@ -76,9 +126,9 @@ class AppRepository(
     private fun persist(next: PersistedState) {
         _state.value = next
         AppLocale.preference = next.appLanguage
-        store.write(FILE, json.encodeToString(next))
-        themePreferences.save(next.themeMode)
-        languagePreferences.save(next.appLanguage)
+        writeFile(FILE, json.encodeToString(next))
+        saveTheme(next.themeMode)
+        saveLanguage(next.appLanguage)
     }
 
     private fun uiHebrew(): Boolean = AppLocale.isHebrew(systemLanguageCode())
@@ -99,6 +149,12 @@ class AppRepository(
             }
         }
         return text
+    }
+
+    private fun markNeedsReauthIfUnauthorized(error: Throwable) {
+        if (error is ApiException && error.statusCode == 401 && !_state.value.needsReauth) {
+            persist(_state.value.copy(needsReauth = true))
+        }
     }
 
     fun saveProfile(profile: UserProfile) {
@@ -208,15 +264,17 @@ class AppRepository(
             _state.value.kudosGiven,
             _state.value.unlockedBadges,
         )
-        persist(
+        val next = recoverUnverifiedWorkouts(
             _state.value.copy(
                 profile = profile,
                 workouts = merged,
                 unlockedBadges = unlocked,
                 deviceId = deviceId,
                 awaitingProfileSetup = needsSetup,
+                needsReauth = false,
             ),
         )
+        persist(next)
     }
 
     suspend fun updateRemoteProfile(
@@ -251,10 +309,12 @@ class AppRepository(
                         email = remote?.email ?: current.email,
                     ),
                     awaitingProfileSetup = false,
+                    needsReauth = false,
                 ),
             )
             null
         } catch (error: ApiException) {
+            markNeedsReauthIfUnauthorized(error)
             localizedError(error.message)
         } catch (_: Exception) {
             uiStrings().noServerConnection
@@ -281,12 +341,17 @@ class AppRepository(
     }
 
     suspend fun syncPending(): Boolean {
-        joinIfNeeded()
-        val token = _state.value.profile?.token ?: return false
-        var ok = true
+        val recovered = recoverUnverifiedWorkouts(_state.value)
+        if (recovered != _state.value) {
+            persist(recovered)
+        }
         val queued = _state.value.queuedWorkoutIds.toList()
-        queued.forEach { id ->
-            val workout = _state.value.workouts.find { it.id == id } ?: return@forEach
+        if (queued.isEmpty()) return true
+        joinIfNeeded()
+        val token = _state.value.profile?.token?.takeIf { it.isNotBlank() } ?: return false
+        var ok = true
+        for (id in queued) {
+            val workout = _state.value.workouts.find { it.id == id } ?: continue
             val run = SpeedStats(workout.runDistanceMeters, workout.runDurationSec)
             val walk = SpeedStats(workout.walkDistanceMeters, workout.walkDurationSec)
             val result = runCatching {
@@ -313,18 +378,26 @@ class AppRepository(
                     ),
                 )
             }
-            if (result.isSuccess) {
-                val remoteId = result.getOrNull()?.id
+            val resp = result.getOrNull()
+            if (result.isSuccess && resp != null && resp.ok && !resp.id.isNullOrBlank()) {
                 persist(
                     _state.value.copy(
                         workouts = _state.value.workouts.map {
-                            if (it.id == id) it.copy(synced = true, remoteId = remoteId ?: it.remoteId) else it
+                            if (it.id == id) it.copy(synced = true, remoteId = resp.id) else it
                         },
                         queuedWorkoutIds = _state.value.queuedWorkoutIds.filterNot { it == id },
+                        needsReauth = false,
                     ),
                 )
             } else {
                 ok = false
+                val err = result.exceptionOrNull()
+                if (err != null) {
+                    markNeedsReauthIfUnauthorized(err)
+                    if (err is ApiException && err.statusCode == 401) {
+                        break
+                    }
+                }
             }
         }
         return ok
@@ -347,7 +420,9 @@ class AppRepository(
     suspend fun sendKudos(workoutId: String): KudosResponse? {
         joinIfNeeded()
         val token = _state.value.profile?.token ?: return null
-        val response = runCatching { api.kudos(token, workoutId) }.getOrNull()
+        val result = runCatching { api.kudos(token, workoutId) }
+        result.exceptionOrNull()?.let { markNeedsReauthIfUnauthorized(it) }
+        val response = result.getOrNull()
         if (response != null) markKudosGiven()
         return response
     }
@@ -355,7 +430,7 @@ class AppRepository(
     suspend fun publishTeamWorkout(draft: CustomWorkoutDraft): Boolean {
         joinIfNeeded()
         val token = _state.value.profile?.token ?: return false
-        return runCatching {
+        val result = runCatching {
             api.addTeamWorkout(
                 token,
                 CreateTeamWorkoutRequest(
@@ -369,7 +444,9 @@ class AppRepository(
             )
             refreshTeamPlan()
             true
-        }.getOrDefault(false)
+        }
+        result.exceptionOrNull()?.let { markNeedsReauthIfUnauthorized(it) }
+        return result.getOrDefault(false)
     }
 
     fun newDeviceId(): String = ensureDeviceId()

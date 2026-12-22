@@ -54,6 +54,7 @@ kotlin {
         commonTest.dependencies {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.core)
+            implementation(libs.ktor.client.mock)
         }
     }
 }
@@ -66,8 +67,8 @@ android {
         applicationId = "com.biobeat.run"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 14
-        versionName = "1.13.0"
+        versionCode = 15
+        versionName = "1.14.0"
     }
     packaging {
         resources {

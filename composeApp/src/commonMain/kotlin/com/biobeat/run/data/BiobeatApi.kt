@@ -4,7 +4,6 @@ import com.biobeat.run.domain.AppLocale
 import com.biobeat.run.platform.systemLanguageCode
 import com.biobeat.run.ui.appStringsFor
 import io.ktor.client.HttpClient
-import io.ktor.client.call.body
 import io.ktor.client.request.headers
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
@@ -38,19 +37,25 @@ class BiobeatApi(
         explicitNulls = false
     }
 
-    suspend fun join(request: JoinRequest): JoinResponse =
-        client.post("$API_BASE/api/join") {
+    suspend fun join(request: JoinRequest): JoinResponse {
+        val response = client.post("$API_BASE/api/join") {
             contentType(ContentType.Application.Json)
             setBody(request)
-        }.body()
+        }
+        val parsed = parseSuccessBody<JoinResponse>(response)
+        if (parsed.token.isBlank()) {
+            throw ApiException(response.status.value, apiStrings().missingServerToken)
+        }
+        return parsed
+    }
 
     suspend fun requestAuthCode(email: String): AuthRequestCodeResponse {
         val response = client.post("$API_BASE/api/auth-request-code") {
             contentType(ContentType.Application.Json)
             setBody(AuthRequestCodeRequest(email))
         }
-        val parsed = parseBody<AuthRequestCodeResponse>(response)
-        if (!response.status.isSuccess() || !parsed.ok) {
+        val parsed = parseSuccessBody<AuthRequestCodeResponse>(response)
+        if (!parsed.ok) {
             throw ApiException(response.status.value, parsed.error?.takeIf { it.isNotBlank() } ?: fallbackError(response.status.value))
         }
         return parsed
@@ -61,8 +66,8 @@ class BiobeatApi(
             contentType(ContentType.Application.Json)
             setBody(request)
         }
-        val parsed = parseBody<AuthVerifyCodeResponse>(response)
-        if (!response.status.isSuccess() || !parsed.ok) {
+        val parsed = parseSuccessBody<AuthVerifyCodeResponse>(response)
+        if (!parsed.ok) {
             throw ApiException(response.status.value, parsed.error?.takeIf { it.isNotBlank() } ?: fallbackError(response.status.value))
         }
         if (parsed.token.isNullOrBlank()) {
@@ -77,52 +82,80 @@ class BiobeatApi(
             header("X-Runner-Token", token)
             setBody(request)
         }
-        val parsed = parseBody<ProfileUpdateResponse>(response)
-        if (!response.status.isSuccess() || !parsed.ok) {
+        val parsed = parseSuccessBody<ProfileUpdateResponse>(response)
+        if (!parsed.ok) {
             throw ApiException(response.status.value, parsed.error?.takeIf { it.isNotBlank() } ?: fallbackError(response.status.value))
         }
         return parsed
     }
 
-    suspend fun syncWorkout(token: String, request: WorkoutSyncRequest): WorkoutSyncResponse =
-        client.post("$API_BASE/api/workouts") {
+    suspend fun syncWorkout(token: String, request: WorkoutSyncRequest): WorkoutSyncResponse {
+        val response = client.post("$API_BASE/api/workouts") {
             contentType(ContentType.Application.Json)
             header("X-Runner-Token", token)
             setBody(request)
-        }.body()
+        }
+        val parsed = parseSuccessBody<WorkoutSyncResponse>(response)
+        if (!parsed.ok || parsed.id.isNullOrBlank()) {
+            throw ApiException(
+                response.status.value,
+                parsed.error?.takeIf { it.isNotBlank() } ?: apiStrings().invalidServerResponse,
+            )
+        }
+        return parsed
+    }
 
-    suspend fun leaderboard(): LeaderboardResponse =
-        client.get("$API_BASE/api/leaderboard").body()
+    suspend fun leaderboard(): LeaderboardResponse {
+        val response = client.get("$API_BASE/api/leaderboard")
+        return parseSuccessBody(response)
+    }
 
-    suspend fun kudos(token: String, workoutId: String): KudosResponse =
-        client.post("$API_BASE/api/kudos") {
+    suspend fun kudos(token: String, workoutId: String): KudosResponse {
+        val response = client.post("$API_BASE/api/kudos") {
             contentType(ContentType.Application.Json)
             header("X-Runner-Token", token)
             setBody(KudosRequest(workoutId))
-        }.body()
+        }
+        val parsed = parseSuccessBody<KudosResponse>(response)
+        if (!parsed.ok) {
+            throw ApiException(response.status.value, parsed.error?.takeIf { it.isNotBlank() } ?: fallbackError(response.status.value))
+        }
+        return parsed
+    }
 
-    suspend fun teamPlan(): TeamPlanResponse =
-        client.get("$API_BASE/api/plan").body()
+    suspend fun teamPlan(): TeamPlanResponse {
+        val response = client.get("$API_BASE/api/plan")
+        return parseSuccessBody(response)
+    }
 
-    suspend fun addTeamWorkout(token: String, request: CreateTeamWorkoutRequest): TeamExtraWorkout =
-        client.post("$API_BASE/api/plan") {
+    suspend fun addTeamWorkout(token: String, request: CreateTeamWorkoutRequest): TeamExtraWorkout {
+        val response = client.post("$API_BASE/api/plan") {
             contentType(ContentType.Application.Json)
             header("X-Runner-Token", token)
             setBody(request)
-        }.body()
+        }
+        val parsed = parseSuccessBody<TeamExtraWorkout>(response)
+        if (parsed.id.isBlank()) {
+            throw ApiException(response.status.value, apiStrings().invalidServerResponse)
+        }
+        return parsed
+    }
 
     suspend fun fetchBytes(url: String): ByteArray =
         client.get(url) {
             headers { append("User-Agent", "BiobeatRun/1.0 (Walk the Talk)") }
         }.readRawBytes()
 
-    private suspend inline fun <reified T> parseBody(response: HttpResponse): T {
+    private suspend inline fun <reified T> parseSuccessBody(response: HttpResponse): T {
         val text = response.bodyAsText()
+        if (!response.status.isSuccess()) {
+            val error = runCatching { json.decodeFromString(ApiErrorBody.serializer(), text).error }.getOrNull()
+            throw ApiException(
+                response.status.value,
+                error?.takeIf { msg -> msg.isNotBlank() } ?: fallbackError(response.status.value),
+            )
+        }
         return runCatching { json.decodeFromString(serializer<T>(), text) }.getOrElse {
-            if (!response.status.isSuccess()) {
-                val error = runCatching { json.decodeFromString(ApiErrorBody.serializer(), text).error }.getOrNull()
-                throw ApiException(response.status.value, error?.takeIf { msg -> msg.isNotBlank() } ?: fallbackError(response.status.value))
-            }
             throw ApiException(response.status.value, apiStrings().invalidServerResponse)
         }
     }
@@ -130,6 +163,7 @@ class BiobeatApi(
     private fun fallbackError(status: Int): String {
         val strings = apiStrings()
         return when (status) {
+            401 -> strings.loginAgain
             429 -> strings.tooManyAttempts
             503 -> strings.serverUnavailable
             else -> strings.serverError(status)

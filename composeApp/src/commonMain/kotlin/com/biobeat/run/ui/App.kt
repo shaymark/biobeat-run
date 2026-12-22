@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
@@ -140,6 +142,7 @@ fun BiobeatRunApp() {
             var outdoorDefault by remember { mutableStateOf(true) }
             var confirmLeaveWorkout by remember { mutableStateOf(false) }
             var profileSavedMessage by remember { mutableStateOf<String?>(null) }
+            var showReauth by remember { mutableStateOf(false) }
 
             LaunchedEffect(profileSavedMessage) {
                 if (profileSavedMessage != null) {
@@ -158,7 +161,7 @@ fun BiobeatRunApp() {
             }
 
             val profile = persisted.profile
-            if (profile?.hasVerifiedEmail != true) {
+            if (profile?.hasVerifiedEmail != true || showReauth) {
                 EmailAuthScreen(
                     existingEmailHint = profile?.email,
                     themeMode = persisted.themeMode,
@@ -166,7 +169,11 @@ fun BiobeatRunApp() {
                     appLanguage = persisted.appLanguage,
                     onAppLanguageChange = { repo.setAppLanguage(it) },
                     onRequestCode = { email -> repo.requestAuthCode(email) },
-                    onVerifyCode = { email, code -> repo.verifyAuthCode(email, code) },
+                    onVerifyCode = { email, code ->
+                        val err = repo.verifyAuthCode(email, code)
+                        if (err == null) showReauth = false
+                        err
+                    },
                 )
                 return@BiobeatTheme
             }
@@ -251,6 +258,38 @@ fun BiobeatRunApp() {
                 ) { padding ->
                     Box(Modifier.padding(padding).fillMaxSize().background(Ice)) {
                         Column(Modifier.fillMaxSize()) {
+                            if (persisted.needsReauth) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(StopRed)
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Text(
+                                        strings.reauthBannerMessage,
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(
+                                        onClick = { showReauth = true },
+                                        colors = ButtonDefaults.textButtonColors(
+                                            containerColor = Color.White,
+                                            contentColor = StopRed,
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    ) {
+                                        Text(
+                                            strings.reauthBannerAction,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                }
+                            }
                             profileSavedMessage?.let { message ->
                                 Text(
                                     message,

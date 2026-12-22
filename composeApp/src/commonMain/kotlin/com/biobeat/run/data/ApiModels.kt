@@ -107,6 +107,7 @@ data class WorkoutSyncRequest(
 data class WorkoutSyncResponse(
     val id: String? = null,
     val ok: Boolean = true,
+    val error: String? = null,
 )
 
 @Serializable
@@ -167,6 +168,7 @@ data class KudosResponse(
     val workoutId: String,
     val kudosCount: Int = 0,
     val liked: Boolean = true,
+    val error: String? = null,
 )
 
 @Serializable
