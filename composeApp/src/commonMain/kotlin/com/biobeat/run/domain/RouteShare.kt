@@ -165,7 +165,7 @@ fun CompletedWorkout.toRouteShareImageSpec(dark: Boolean, hebrew: Boolean = true
     val paceUnit = if (hebrew) "דק'/ק\"מ" else "min/km"
     return RouteShareImageSpec(
         workoutId = id,
-        title = localizeStoredWorkoutTitle(titleHe, definitionId, hebrew),
+        title = localizeStoredWorkoutTitle(titleHe, definitionId, hebrew, week),
         dateLabel = formatWorkoutShareDate(startedAtMs),
         distanceLabel = formatDistanceKm(totalDistanceMeters, hebrew),
         durationLabel = formatDuration(durationSec),

@@ -232,8 +232,36 @@ data class TrainingWeek(
     fun note(hebrew: Boolean): String? = if (hebrew) noteHe else noteEn ?: noteHe
 }
 
-fun WorkoutDefinition.displayTitle(hebrew: Boolean): String =
-    if (hebrew) titleHe else titleEn.ifBlank { titleHe }
+/** Week number of a plan workout, from its [WorkoutDefinition.week] or its id (w2d1, w5-preset-...). */
+fun planWeekNumber(week: Int?, definitionId: String?): Int? {
+    if (week != null && week >= 1) return week
+    val m = Regex("^w(\\d+)(?:d\\d+|-preset-.*)$", RegexOption.IGNORE_CASE).find(definitionId?.trim().orEmpty())
+    return m?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it >= 1 }
+}
+
+private val weekPrefixRegex = Regex("^\\s*(?:שבוע|week)\\s*(\\d+)\\s*[·:\\-]\\s*", RegexOption.IGNORE_CASE)
+
+fun weekNumberFromTitlePrefix(title: String): Int? =
+    weekPrefixRegex.find(title)?.groupValues?.get(1)?.toIntOrNull()
+
+fun stripWeekPrefix(title: String): String = title.replaceFirst(weekPrefixRegex, "")
+
+/**
+ * Prefixes a plan workout title with its week ("שבוע 1 · יום 2" / "Week 1 · Day 2").
+ * Titles that already mention a week (e.g. "חזרה על שבוע 4") and workouts without a week are unchanged.
+ */
+fun withWeekPrefix(title: String, week: Int?, hebrew: Boolean): String {
+    val t = title.trim()
+    if (week == null || week < 1) return t
+    if (t.contains("שבוע") || t.contains("week", ignoreCase = true)) return t
+    return if (hebrew) "שבוע $week · $t" else "Week $week · $t"
+}
+
+fun WorkoutDefinition.displayTitle(hebrew: Boolean): String {
+    val base = if (hebrew) titleHe else titleEn.ifBlank { titleHe }
+    val week = if (kind == WorkoutKind.PLAN) planWeekNumber(week, id) else null
+    return withWeekPrefix(base, week, hebrew)
+}
 
 fun WorkoutDefinition.displaySubtitle(hebrew: Boolean): String =
     if (hebrew) subtitleHe else subtitleEn.ifBlank { subtitleHe }
@@ -241,16 +269,27 @@ fun WorkoutDefinition.displaySubtitle(hebrew: Boolean): String =
 fun WorkoutDefinition.displayNotes(hebrew: Boolean): String =
     if (hebrew) notesHe else notesEn.ifBlank { notesHe }
 
-fun localizeStoredWorkoutTitle(title: String, definitionId: String?, hebrew: Boolean): String {
+fun localizeStoredWorkoutTitle(title: String, definitionId: String?, hebrew: Boolean, week: Int? = null): String {
+    val prefixWeek = weekNumberFromTitlePrefix(title)
+    val base = stripWeekPrefix(title)
+    val localized = localizeBaseTitle(base, definitionId, hebrew)
+    val wk = planWeekNumber(week, definitionId)
+        ?: prefixWeek
+        ?: definitionId?.let { TrainingPlan.workout(it)?.week }
+    val isPlan = definitionId == null || planWeekNumber(null, definitionId) != null
+    return if (isPlan) withWeekPrefix(localized, wk, hebrew) else localized
+}
+
+private fun localizeBaseTitle(title: String, definitionId: String?, hebrew: Boolean): String {
     if (hebrew) return title
     definitionId?.let { id ->
-        TrainingPlan.workout(id)?.let { return it.displayTitle(false) }
-        if (id == "free-run") return TrainingPlan.freeRun().displayTitle(false)
-        TrainingPlan.assessmentFollowUpPresets().find { it.id == id }?.let { return it.displayTitle(false) }
+        TrainingPlan.workout(id)?.let { return it.titleEn.ifBlank { it.titleHe } }
+        if (id == "free-run") return TrainingPlan.freeRun().titleEn
+        TrainingPlan.assessmentFollowUpPresets().find { it.id == id }?.let { return it.titleEn.ifBlank { it.titleHe } }
     }
-    TrainingPlan.workouts.find { it.titleHe == title }?.let { return it.displayTitle(false) }
-    TrainingPlan.assessmentFollowUpPresets().find { it.titleHe == title }?.let { return it.displayTitle(false) }
-    if (title == TrainingPlan.freeRun().titleHe) return TrainingPlan.freeRun().displayTitle(false)
+    TrainingPlan.workouts.find { it.titleHe == title }?.let { return it.titleEn.ifBlank { it.titleHe } }
+    TrainingPlan.assessmentFollowUpPresets().find { it.titleHe == title }?.let { return it.titleEn.ifBlank { it.titleHe } }
+    if (title == TrainingPlan.freeRun().titleHe) return TrainingPlan.freeRun().titleEn
     return when (title) {
         "אימון", "Workout" -> "Workout"
         "אימון שלי" -> "My workout"

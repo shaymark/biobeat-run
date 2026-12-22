@@ -477,7 +477,7 @@ private suspend fun shareCompleted(workout: CompletedWorkout, dark: Boolean, heb
     val strings = appStringsFor(if (hebrew) ResolvedLanguage.HEBREW else ResolvedLanguage.ENGLISH)
     val run = SpeedStats(workout.runDistanceMeters, workout.runDurationSec)
     val walk = SpeedStats(workout.walkDistanceMeters, workout.walkDurationSec)
-    val title = localizeStoredWorkoutTitle(workout.titleHe, workout.definitionId, hebrew)
+    val title = localizeStoredWorkoutTitle(workout.titleHe, workout.definitionId, hebrew, workout.week)
     val text = buildString {
         appendLine("Biobeat Run · Walk the Talk")
         appendLine(title)
@@ -783,7 +783,7 @@ private fun SummaryScreen(
     val overallAvg = overallAverageKmh(workout.totalDistanceMeters, workout.durationSec)
     val overallPace = formatFreeRunPace(workout.totalDistanceMeters, workout.durationSec)
     val total = (workout.runDistanceMeters + workout.walkDistanceMeters).coerceAtLeast(1.0)
-    val title = localizeStoredWorkoutTitle(workout.titleHe, workout.definitionId, hebrew)
+    val title = localizeStoredWorkoutTitle(workout.titleHe, workout.definitionId, hebrew, workout.week)
     AthleticScreen {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             NavyHeader(strings.workoutSummary, title, onBack = onDone)
@@ -871,7 +871,7 @@ private fun HistoryScreen(
             workouts.forEach { workout ->
                 WorkoutCard(
                     icon = if (workout.outdoor) "📍" else "👟",
-                    title = localizeStoredWorkoutTitle(workout.titleHe, workout.definitionId, hebrew),
+                    title = localizeStoredWorkoutTitle(workout.titleHe, workout.definitionId, hebrew, workout.week),
                     subtitle = "${formatDistanceKm(workout.totalDistanceMeters, hebrew)} · ${formatDuration(workout.durationSec)}",
                     onClick = { onOpen(workout) },
                 )
@@ -1076,4 +1076,4 @@ private fun FlexiblePickerScreen(
     }
 }
 
-private const val APP_VERSION_LABEL = "v1.16"
+private const val APP_VERSION_LABEL = "v1.17"
