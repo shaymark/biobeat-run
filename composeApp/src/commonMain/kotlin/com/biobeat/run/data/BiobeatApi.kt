@@ -105,8 +105,10 @@ class BiobeatApi(
         return parsed
     }
 
-    suspend fun leaderboard(): LeaderboardResponse {
-        val response = client.get("$API_BASE/api/leaderboard")
+    suspend fun leaderboard(token: String? = null): LeaderboardResponse {
+        val response = client.get("$API_BASE/api/leaderboard") {
+            if (!token.isNullOrBlank()) header("X-Runner-Token", token)
+        }
         return parseSuccessBody(response)
     }
 

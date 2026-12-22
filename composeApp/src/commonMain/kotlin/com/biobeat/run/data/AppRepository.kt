@@ -33,6 +33,7 @@ data class PersistedState(
     val deviceId: String? = null,
     val awaitingProfileSetup: Boolean = false,
     val needsReauth: Boolean = false,
+    val pendingTeamWorkoutIds: List<String> = emptyList(),
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
 )
@@ -178,10 +179,11 @@ class AppRepository private constructor(
         return created
     }
 
-    fun saveCustomWorkout(draft: CustomWorkoutDraft) {
+    fun saveCustomWorkout(draft: CustomWorkoutDraft, publishToTeam: Boolean = false) {
         val list = _state.value.customWorkouts.filterNot { it.id == draft.id } + draft
         val unlocked = Gamification.unlock(_state.value.workouts, list.size, _state.value.kudosGiven, _state.value.unlockedBadges)
-        persist(_state.value.copy(customWorkouts = list, unlockedBadges = unlocked))
+        val pending = if (publishToTeam) (_state.value.pendingTeamWorkoutIds + draft.id).distinct() else _state.value.pendingTeamWorkoutIds
+        persist(_state.value.copy(customWorkouts = list, unlockedBadges = unlocked, pendingTeamWorkoutIds = pending))
     }
 
     fun addWorkout(workout: CompletedWorkout): Set<String> {
@@ -243,7 +245,16 @@ class AppRepository private constructor(
 
     fun applyVerifiedLogin(response: AuthVerifyCodeResponse, deviceId: String, email: String) {
         val restored = response.workouts.mapNotNull { it.toCompletedWorkout() }
-        val merged = mergeRestoredWorkouts(_state.value.workouts, restored)
+        val mergedFromServer = mergeRestoredWorkouts(_state.value.workouts, restored)
+        // After the backend moved to a new database, local workouts can still carry a remoteId
+        // from the old store. Anything the server does not know (by remoteId or localId) is
+        // treated as not uploaded so it gets re-sent right after re-verification.
+        val serverIds = response.workouts.mapNotNull { it.id?.takeIf { id -> id.isNotBlank() } }.toSet()
+        val serverLocalIds = response.workouts.mapNotNull { it.localId?.takeIf { id -> id.isNotBlank() } }.toSet()
+        val merged = mergedFromServer.map { w ->
+            val known = (w.remoteId != null && w.remoteId in serverIds) || w.id in serverLocalIds || (w.remoteId != null && w.remoteId in serverLocalIds)
+            if (!known && !w.remoteId.isNullOrBlank()) w.copy(remoteId = null, synced = false) else w
+        }
         val existing = _state.value.profile
         val remote = response.user
         val restoredName = remote?.name?.trim().orEmpty().ifBlank { existing?.name.orEmpty() }
@@ -346,7 +357,7 @@ class AppRepository private constructor(
             persist(recovered)
         }
         val queued = _state.value.queuedWorkoutIds.toList()
-        if (queued.isEmpty()) return true
+        if (queued.isEmpty()) return publishPendingTeamWorkouts()
         joinIfNeeded()
         val token = _state.value.profile?.token?.takeIf { it.isNotBlank() } ?: return false
         var ok = true
@@ -400,13 +411,20 @@ class AppRepository private constructor(
                 }
             }
         }
-        return ok
+        val teamOk = if (ok && !_state.value.needsReauth) publishPendingTeamWorkouts() else _state.value.pendingTeamWorkoutIds.isEmpty()
+        return ok && teamOk
     }
 
     suspend fun refreshSocial(): LeaderboardResponse? {
-        val remote = runCatching { api.leaderboard() }.getOrNull()
+        val token = _state.value.profile?.token?.takeIf { it.isNotBlank() }
+        val remote = runCatching { api.leaderboard(token) }.getOrNull()
         if (remote != null) {
-            persist(_state.value.copy(cachedLeaderboard = remote))
+            val reauth = when {
+                token != null && remote.tokenValid == false -> true
+                remote.tokenValid == true -> false
+                else -> _state.value.needsReauth
+            }
+            persist(_state.value.copy(cachedLeaderboard = remote, needsReauth = reauth))
         }
         return remote ?: _state.value.cachedLeaderboard
     }
@@ -427,9 +445,32 @@ class AppRepository private constructor(
         return response
     }
 
+    /** Publishes team workouts that failed earlier (e.g. stale token) once the user is signed in again. */
+    suspend fun publishPendingTeamWorkouts(): Boolean {
+        var ok = true
+        for (id in _state.value.pendingTeamWorkoutIds.toList()) {
+            val draft = _state.value.customWorkouts.find { it.id == id }
+            if (draft == null) {
+                persist(_state.value.copy(pendingTeamWorkoutIds = _state.value.pendingTeamWorkoutIds.filterNot { it == id }))
+                continue
+            }
+            if (!publishTeamWorkout(draft)) {
+                ok = false
+                if (_state.value.needsReauth) break
+            }
+        }
+        return ok
+    }
+
     suspend fun publishTeamWorkout(draft: CustomWorkoutDraft): Boolean {
         joinIfNeeded()
         val token = _state.value.profile?.token ?: return false
+        // Already on the team plan (e.g. published before a retry) -> don't create a duplicate.
+        val already = _state.value.cachedTeamPlan.any { it.title == draft.title && it.createdBy != null && it.createdBy == _state.value.profile?.userId }
+        if (already && draft.id in _state.value.pendingTeamWorkoutIds) {
+            persist(_state.value.copy(pendingTeamWorkoutIds = _state.value.pendingTeamWorkoutIds.filterNot { it == draft.id }))
+            return true
+        }
         val result = runCatching {
             api.addTeamWorkout(
                 token,
@@ -446,7 +487,11 @@ class AppRepository private constructor(
             true
         }
         result.exceptionOrNull()?.let { markNeedsReauthIfUnauthorized(it) }
-        return result.getOrDefault(false)
+        val ok = result.getOrDefault(false)
+        if (ok && draft.id in _state.value.pendingTeamWorkoutIds) {
+            persist(_state.value.copy(pendingTeamWorkoutIds = _state.value.pendingTeamWorkoutIds.filterNot { it == draft.id }))
+        }
+        return ok
     }
 
     fun newDeviceId(): String = ensureDeviceId()

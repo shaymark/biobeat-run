@@ -8,10 +8,14 @@ import com.biobeat.run.data.PersistedState
 import com.biobeat.run.data.RemoteUser
 import com.biobeat.run.data.WorkoutSyncRequest
 import com.biobeat.run.domain.CompletedWorkout
+import com.biobeat.run.domain.CustomWorkoutDraft
+import com.biobeat.run.data.RemoteWorkout
 import com.biobeat.run.domain.UserProfile
 import com.biobeat.run.domain.WorkoutKind
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respondError
+import io.ktor.http.HttpMethod
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.HttpHeaders
@@ -102,6 +106,30 @@ class WorkoutSyncTest {
         userId = "u-1",
         email = "shay@bio-beat.com",
     )
+
+
+    private class Call(val method: HttpMethod, val path: String, val token: String?)
+
+    private fun routingApi(
+        calls: MutableList<Call>,
+        route: (Call) -> Pair<HttpStatusCode, String>,
+    ): BiobeatApi {
+        val engine = MockEngine { req ->
+            val call = Call(req.method, req.url.encodedPath, req.headers["X-Runner-Token"])
+            calls += call
+            val (status, body) = route(call)
+            respond(content = body, status = status, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+        }
+        val client = HttpClient(engine) {
+            expectSuccess = false
+            install(ContentNegotiation) {
+                json(Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true; explicitNulls = false })
+            }
+        }
+        return BiobeatApi(client)
+    }
+
+    private fun legacyWorkout(id: String, remoteId: String?) = sampleWorkout(id = id, synced = remoteId != null, remoteId = remoteId)
 
     @Test
     fun syncWorkoutThrowsOnHttp500(): Unit = runBlocking {
@@ -255,5 +283,172 @@ class WorkoutSyncTest {
         assertTrue(repo.syncPending())
         assertEquals("remote-100", repo.state.value.workouts.single().remoteId)
         assertTrue(repo.state.value.workouts.single().synced)
+    }
+
+    @Test
+    fun refreshSocialSendsTokenAndSetsNeedsReauthWhenServerSaysTokenInvalid(): Unit = runBlocking {
+        val files = mutableMapOf<String, String>()
+        files["biobeat-run-state.json"] = json.encodeToString(
+            PersistedState(
+                profile = sampleProfile("stale-blob-token"),
+                workouts = listOf(legacyWorkout("old-1", "blob-remote-1")),
+            ),
+        )
+        val calls = mutableListOf<Call>()
+        val repo = AppRepository(
+            readFile = { files[it] },
+            writeFile = { k, v -> files[k] = v },
+            api = routingApi(calls) { HttpStatusCode.OK to """{"members":[],"feed":[],"tokenValid":false}""" },
+        )
+        repo.refreshSocial()
+        assertEquals("stale-blob-token", calls.single().token)
+        assertTrue(repo.state.value.needsReauth)
+    }
+
+    @Test
+    fun refreshSocialWithoutTokenOrWithValidTokenDoesNotAskReauth(): Unit = runBlocking {
+        val files = mutableMapOf<String, String>()
+        files["biobeat-run-state.json"] = json.encodeToString(PersistedState(profile = sampleProfile("good"), needsReauth = true))
+        val calls = mutableListOf<Call>()
+        val repo = AppRepository(
+            readFile = { files[it] },
+            writeFile = { k, v -> files[k] = v },
+            api = routingApi(calls) { HttpStatusCode.OK to """{"members":[],"feed":[],"tokenValid":true}""" },
+        )
+        repo.refreshSocial()
+        assertFalse(repo.state.value.needsReauth)
+
+        val files2 = mutableMapOf<String, String>()
+        files2["biobeat-run-state.json"] = json.encodeToString(PersistedState())
+        val calls2 = mutableListOf<Call>()
+        val repo2 = AppRepository(
+            readFile = { files2[it] },
+            writeFile = { k, v -> files2[k] = v },
+            api = routingApi(calls2) { HttpStatusCode.OK to """{"members":[],"feed":[],"tokenValid":null}""" },
+        )
+        repo2.refreshSocial()
+        assertEquals(null, calls2.single().token)
+        assertFalse(repo2.state.value.needsReauth)
+    }
+
+    @Test
+    fun reverifyAgainstFreshServerReuploadsWorkoutsWithStaleBlobRemoteIds(): Unit = runBlocking {
+        val files = mutableMapOf<String, String>()
+        files["biobeat-run-state.json"] = json.encodeToString(
+            PersistedState(
+                profile = sampleProfile("stale-blob-token"),
+                workouts = listOf(
+                    legacyWorkout("local-a", "blob-a"),
+                    legacyWorkout("local-b", "blob-b"),
+                    sampleWorkout(id = "local-c", synced = false, remoteId = null),
+                ),
+                needsReauth = true,
+            ),
+        )
+        var uploads = 0
+        val calls = mutableListOf<Call>()
+        val repo = AppRepository(
+            readFile = { files[it] },
+            writeFile = { k, v -> files[k] = v },
+            api = routingApi(calls) { call ->
+                if (call.path.endsWith("/api/workouts")) {
+                    uploads++
+                    HttpStatusCode.OK to """{"ok":true,"id":"redis-$uploads"}"""
+                } else {
+                    HttpStatusCode.OK to """{"workouts":[]}"""
+                }
+            },
+        )
+        repo.applyVerifiedLogin(
+            response = AuthVerifyCodeResponse(
+                ok = true,
+                token = "fresh-redis-token",
+                email = "shay@bio-beat.com",
+                user = RemoteUser(id = "u-new", name = "שי"),
+                workouts = emptyList(),
+            ),
+            deviceId = "dev-1",
+            email = "shay@bio-beat.com",
+        )
+        assertFalse(repo.state.value.needsReauth)
+        assertEquals(setOf("local-a", "local-b", "local-c"), repo.state.value.queuedWorkoutIds.toSet())
+        assertTrue(repo.state.value.workouts.all { it.remoteId == null && !it.synced })
+
+        assertTrue(repo.syncPending())
+        assertEquals(3, uploads)
+        assertTrue(repo.state.value.queuedWorkoutIds.isEmpty())
+        assertTrue(repo.state.value.workouts.all { it.synced && it.remoteId?.startsWith("redis-") == true })
+        assertTrue(calls.filter { it.path.endsWith("/api/workouts") }.all { it.token == "fresh-redis-token" })
+    }
+
+    @Test
+    fun reverifyKeepsWorkoutsTheServerAlreadyHas(): Unit = runBlocking {
+        val files = mutableMapOf<String, String>()
+        files["biobeat-run-state.json"] = json.encodeToString(
+            PersistedState(
+                profile = sampleProfile("tok"),
+                workouts = listOf(legacyWorkout("local-a", "srv-a"), legacyWorkout("local-b", "stale-b")),
+            ),
+        )
+        val repo = AppRepository(
+            readFile = { files[it] },
+            writeFile = { k, v -> files[k] = v },
+            api = mockApi(HttpStatusCode.OK, "{}"),
+        )
+        repo.applyVerifiedLogin(
+            response = AuthVerifyCodeResponse(
+                ok = true,
+                token = "tok2",
+                email = "shay@bio-beat.com",
+                user = RemoteUser(id = "u-1", name = "שי"),
+                workouts = listOf(RemoteWorkout(id = "srv-a", localId = "local-a", startedAtMs = 1_000_000L)),
+            ),
+            deviceId = "dev-1",
+            email = "shay@bio-beat.com",
+        )
+        val a = repo.state.value.workouts.first { it.id == "local-a" }
+        val b = repo.state.value.workouts.first { it.id == "local-b" }
+        assertEquals("srv-a", a.remoteId)
+        assertEquals(null, b.remoteId)
+        assertEquals(listOf("local-b"), repo.state.value.queuedWorkoutIds)
+    }
+
+    @Test
+    fun failedTeamWorkoutPublishIsRetriedAfterReauth(): Unit = runBlocking {
+        val files = mutableMapOf<String, String>()
+        files["biobeat-run-state.json"] = json.encodeToString(PersistedState(profile = sampleProfile("stale")))
+        var planPosts = 0
+        var rejectAuth = true
+        val calls = mutableListOf<Call>()
+        val repo = AppRepository(
+            readFile = { files[it] },
+            writeFile = { k, v -> files[k] = v },
+            api = routingApi(calls) { call ->
+                when {
+                    call.path.endsWith("/api/plan") && call.method == HttpMethod.Post -> {
+                        planPosts++
+                        if (rejectAuth) HttpStatusCode.Unauthorized to """{"ok":false,"error":"invalid or missing X-Runner-Token"}"""
+                        else HttpStatusCode.OK to """{"ok":true,"id":"team-1","title":"אימון צוות"}"""
+                    }
+                    else -> HttpStatusCode.OK to """{"workouts":[]}"""
+                }
+            },
+        )
+        val draft = CustomWorkoutDraft(id = "draft-1", title = "אימון צוות", warmupMin = 5, runMin = 5, walkMin = 2, repeats = 4, cooldownMin = 5)
+        repo.saveCustomWorkout(draft, publishToTeam = true)
+        assertFalse(repo.publishTeamWorkout(draft))
+        assertTrue(repo.state.value.needsReauth)
+        assertEquals(listOf("draft-1"), repo.state.value.pendingTeamWorkoutIds)
+
+        rejectAuth = false
+        repo.applyVerifiedLogin(
+            response = AuthVerifyCodeResponse(ok = true, token = "fresh", email = "shay@bio-beat.com", user = RemoteUser(id = "u-1", name = "שי")),
+            deviceId = "dev-1",
+            email = "shay@bio-beat.com",
+        )
+        assertTrue(repo.syncPending())
+        assertEquals(2, planPosts)
+        assertTrue(repo.state.value.pendingTeamWorkoutIds.isEmpty())
+        assertEquals(1, repo.state.value.customWorkouts.size)
     }
 }

@@ -151,7 +151,8 @@ fun BiobeatRunApp() {
                 }
             }
 
-            LaunchedEffect(persisted.profile?.email, persisted.profile?.token) {
+            LaunchedEffect(persisted.profile?.email, persisted.profile?.token, persisted.needsReauth, showReauth) {
+                if (showReauth) return@LaunchedEffect
                 if (persisted.profile?.hasVerifiedEmail == true && !persisted.awaitingProfileSetup) {
                     repo.joinIfNeeded()
                     repo.syncPending()
@@ -395,7 +396,7 @@ fun BiobeatRunApp() {
                 Overlay.Custom -> CustomWorkoutScreen(
                     onBack = { overlay = Overlay.None },
                     onSave = { draft, publish ->
-                        repo.saveCustomWorkout(draft)
+                        repo.saveCustomWorkout(draft, publishToTeam = publish)
                         if (publish) scope.launch { repo.publishTeamWorkout(draft); teamPlan = repo.refreshTeamPlan() }
                         overlay = Overlay.Start(draft.toDefinition())
                     },

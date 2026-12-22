@@ -115,6 +115,8 @@ data class LeaderboardResponse(
     val teamStats: TeamStats = TeamStats(),
     val members: List<LeaderboardMember> = emptyList(),
     val feed: List<FeedItem> = emptyList(),
+    /** null = server did not evaluate a token; false = the sent token is stale/invalid. */
+    val tokenValid: Boolean? = null,
 )
 
 @Serializable
