@@ -16,6 +16,7 @@ import com.biobeat.run.platform.systemLanguageCode
 import com.biobeat.run.ui.appStringsFor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -96,6 +97,10 @@ class AppRepository private constructor(
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = false }
     private val _state = MutableStateFlow(load())
     val state: StateFlow<PersistedState> = _state
+
+    private val _socialLoadFailed = MutableStateFlow(false)
+    /** True when the last leaderboard refresh could not reach the server or got an error. */
+    val socialLoadFailed: StateFlow<Boolean> = _socialLoadFailed
 
     val profile: UserProfile? get() = _state.value.profile
     val workouts: List<CompletedWorkout> get() = _state.value.workouts
@@ -416,11 +421,19 @@ class AppRepository private constructor(
     }
 
     suspend fun refreshSocial(): LeaderboardResponse? {
-        val token = _state.value.profile?.token?.takeIf { it.isNotBlank() }
-        val remote = runCatching { api.leaderboard(token) }.getOrNull()
+        val profile = _state.value.profile
+        val token = profile?.token?.takeIf { it.isNotBlank() }
+        // Signed in with email but no server token at all -> must re-verify.
+        if (profile?.hasVerifiedEmail == true && token == null && !_state.value.needsReauth) {
+            persist(_state.value.copy(needsReauth = true))
+        }
+        val result = runCatching { api.leaderboard(token) }
+        val remote = result.getOrNull()
+        _socialLoadFailed.value = remote == null
         if (remote != null) {
             val reauth = when {
                 token != null && remote.tokenValid == false -> true
+                profile?.hasVerifiedEmail == true && token == null -> true
                 remote.tokenValid == true -> false
                 else -> _state.value.needsReauth
             }

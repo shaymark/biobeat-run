@@ -138,6 +138,7 @@ fun BiobeatRunApp() {
                 }
             }
             var social by remember { mutableStateOf(persisted.cachedLeaderboard) }
+            val socialLoadFailed by repo.socialLoadFailed.collectAsState()
             var teamPlan by remember { mutableStateOf(persisted.cachedTeamPlan) }
             var outdoorDefault by remember { mutableStateOf(true) }
             var confirmLeaveWorkout by remember { mutableStateOf(false) }
@@ -337,6 +338,9 @@ fun BiobeatRunApp() {
                                     Tab.SOCIAL -> SocialScreen(
                                         profile = profile,
                                         data = social,
+                                        needsReauth = persisted.needsReauth,
+                                        loadFailed = socialLoadFailed,
+                                        onReverify = { showReauth = true },
                                         onRefresh = {
                                             scope.launch {
                                                 repo.syncPending()
@@ -425,6 +429,11 @@ fun BiobeatRunApp() {
                     appLanguage = persisted.appLanguage,
                     onAppLanguageChange = { repo.setAppLanguage(it) },
                     onBack = { overlay = Overlay.None },
+                    onReverify = {
+                        overlay = Overlay.None
+                        showReauth = true
+                    },
+                    appVersion = APP_VERSION_LABEL,
                     onSave = { name, department, emoji, color ->
                         val error = repo.updateRemoteProfile(name, department, emoji, color)
                         if (error == null) {
@@ -875,6 +884,9 @@ private fun HistoryScreen(
 private fun SocialScreen(
     profile: UserProfile,
     data: LeaderboardResponse?,
+    needsReauth: Boolean,
+    loadFailed: Boolean,
+    onReverify: () -> Unit,
     onRefresh: () -> Unit,
     onKudos: (String) -> Unit,
     onEditProfile: () -> Unit,
@@ -900,6 +912,19 @@ private fun SocialScreen(
             SecondaryButton(strings.editProfile, onClick = onEditProfile)
             SecondaryButton(strings.openLeaderboard) { openUrl(LEADERBOARD_URL) }
             TextButton(onClick = onRefresh) { Text(strings.refreshFromServer, color = Cyan) }
+            if (loadFailed) {
+                Text(strings.leaderboardLoadFailed, color = StopRed, fontWeight = FontWeight.Bold)
+            }
+            // Always-visible manual re-verify, so the user is never stuck if the banner is missed.
+            IceCard {
+                if (needsReauth) {
+                    Text(strings.reauthBannerMessage, color = StopRed, fontWeight = FontWeight.Bold)
+                } else {
+                    Text(strings.reauthManualHint, color = TextMuted, fontSize = 13.sp)
+                }
+                Spacer(Modifier.height(8.dp))
+                SecondaryButton(strings.reauthBannerAction, onClick = onReverify)
+            }
             if (data == null) {
                 Text(strings.offlineSyncLater, color = TextMuted)
             }
@@ -1050,3 +1075,5 @@ private fun FlexiblePickerScreen(
         }
     }
 }
+
+private const val APP_VERSION_LABEL = "v1.16"

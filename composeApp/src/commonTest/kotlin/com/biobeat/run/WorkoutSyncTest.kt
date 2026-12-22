@@ -451,4 +451,58 @@ class WorkoutSyncTest {
         assertTrue(repo.state.value.pendingTeamWorkoutIds.isEmpty())
         assertEquals(1, repo.state.value.customWorkouts.size)
     }
+
+    @Test
+    fun verifiedEmailWithoutTokenTriggersNeedsReauth(): Unit = runBlocking {
+        val files = mutableMapOf<String, String>()
+        files["biobeat-run-state.json"] = json.encodeToString(
+            PersistedState(profile = sampleProfile("x").copy(token = null)),
+        )
+        val calls = mutableListOf<Call>()
+        val repo = AppRepository(
+            readFile = { files[it] },
+            writeFile = { k, v -> files[k] = v },
+            api = routingApi(calls) { HttpStatusCode.OK to """{"members":[],"feed":[],"tokenValid":null}""" },
+        )
+        repo.refreshSocial()
+        assertEquals(null, calls.single().token)
+        assertTrue(repo.state.value.needsReauth)
+    }
+
+    @Test
+    fun refreshSocialReportsServerFailureInsteadOfSwallowingIt(): Unit = runBlocking {
+        val files = mutableMapOf<String, String>()
+        files["biobeat-run-state.json"] = json.encodeToString(PersistedState(profile = sampleProfile("tok")))
+        val repo = AppRepository(
+            readFile = { files[it] },
+            writeFile = { k, v -> files[k] = v },
+            api = mockApi(HttpStatusCode.ServiceUnavailable, """{"ok":false,"error":"storage unavailable"}"""),
+        )
+        assertFalse(repo.socialLoadFailed.value)
+        repo.refreshSocial()
+        assertTrue(repo.socialLoadFailed.value)
+    }
+
+    @Test
+    fun refreshSocialWithLiveStaleTokenResponseSetsNeedsReauth(): Unit = runBlocking {
+        val files = mutableMapOf<String, String>()
+        files["biobeat-run-state.json"] = json.encodeToString(
+            PersistedState(
+                profile = sampleProfile("stale-blob-token"),
+                workouts = listOf(legacyWorkout("local-new-v14", null).copy(synced = false)),
+            ),
+        )
+        val calls = mutableListOf<Call>()
+        val repo = AppRepository(
+            readFile = { files[it] },
+            writeFile = { k, v -> files[k] = v },
+            api = routingApi(calls) {
+                HttpStatusCode.OK to """{"teamStats":{"totalRunners":0,"totalWorkouts":0,"totalDistanceKm":0,"weeklyDistanceKm":0,"weeklyWorkouts":0,"weeklyGoalKm":100,"weeklyKm":0,"weeklyGoalWorkouts":30,"memberCount":0},"members":[],"feed":[],"generatedAt":"2026-12-22T09:57:40.113Z","tokenValid":false}"""
+            },
+        )
+        repo.refreshSocial()
+        assertEquals("stale-blob-token", calls.single().token)
+        assertTrue(repo.state.value.needsReauth)
+        assertFalse(repo.socialLoadFailed.value)
+    }
 }

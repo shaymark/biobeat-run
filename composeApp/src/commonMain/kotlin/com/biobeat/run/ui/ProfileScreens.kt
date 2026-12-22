@@ -244,6 +244,8 @@ fun ProfileEditorScreen(
     appLanguage: AppLanguage = AppLanguage.SYSTEM,
     onAppLanguageChange: (AppLanguage) -> Unit = {},
     onBack: (() -> Unit)? = null,
+    onReverify: (() -> Unit)? = null,
+    appVersion: String? = null,
     onSave: suspend (String, String, String, String) -> String?,
 ) {
     val strings = appStrings()
@@ -345,6 +347,19 @@ fun ProfileEditorScreen(
                         saving = false
                         if (result != null) error = result
                     }
+                }
+                if (editing && onReverify != null) {
+                    SecondaryButton(strings.reauthBannerAction, onClick = onReverify)
+                    Text(strings.reauthManualHint, color = TextMuted, fontSize = 13.sp)
+                }
+                if (appVersion != null) {
+                    Text(
+                        appVersion,
+                        color = TextMuted,
+                        fontSize = 12.sp,
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center,
+                    )
                 }
             }
         }
