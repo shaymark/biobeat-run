@@ -48,6 +48,7 @@ import com.biobeat.run.data.FeedItem
 import com.biobeat.run.data.LeaderboardMember
 import com.biobeat.run.data.LeaderboardResponse
 import com.biobeat.run.data.TeamExtraWorkout
+import com.biobeat.run.data.VersionResponse
 import com.biobeat.run.domain.AppLocale
 import com.biobeat.run.domain.Badges
 import com.biobeat.run.domain.ResolvedLanguage
@@ -57,6 +58,10 @@ import com.biobeat.run.domain.Gamification
 import com.biobeat.run.domain.PlanAdherence
 import com.biobeat.run.domain.SpeedStats
 import com.biobeat.run.domain.TrainingPlan
+import com.biobeat.run.domain.APP_VERSION_LABEL
+import com.biobeat.run.domain.APP_VERSION_NAME
+import com.biobeat.run.domain.WEBSITE_URL
+import com.biobeat.run.domain.shouldShowUpdateDialog
 import com.biobeat.run.domain.UserProfile
 import com.biobeat.run.domain.WorkoutDefinition
 import com.biobeat.run.domain.WorkoutKind
@@ -144,6 +149,14 @@ fun BiobeatRunApp() {
             var confirmLeaveWorkout by remember { mutableStateOf(false) }
             var profileSavedMessage by remember { mutableStateOf<String?>(null) }
             var showReauth by remember { mutableStateOf(false) }
+            var availableUpdate by remember { mutableStateOf<VersionResponse?>(null) }
+
+            LaunchedEffect(Unit) {
+                val update = repo.checkForUpdate() ?: return@LaunchedEffect
+                if (shouldShowUpdateDialog(update.latestVersion, APP_VERSION_NAME, repo.state.value.dismissedUpdateVersion)) {
+                    availableUpdate = update
+                }
+            }
 
             LaunchedEffect(profileSavedMessage) {
                 if (profileSavedMessage != null) {
@@ -177,6 +190,7 @@ fun BiobeatRunApp() {
                         err
                     },
                 )
+                UpdateAvailableDialog(availableUpdate, strings, onClose = { availableUpdate = null }, onDismissed = { repo.dismissUpdateVersion(it) })
                 return@BiobeatTheme
             }
             if (persisted.awaitingProfileSetup || profile.name.isBlank()) {
@@ -191,6 +205,7 @@ fun BiobeatRunApp() {
                         repo.updateRemoteProfile(name, department, emoji, color)
                     },
                 )
+                UpdateAvailableDialog(availableUpdate, strings, onClose = { availableUpdate = null }, onDismissed = { repo.dismissUpdateVersion(it) })
                 return@BiobeatTheme
             }
 
@@ -450,6 +465,16 @@ fun BiobeatRunApp() {
                 RadioPickerSheet(
                     radio = radio,
                     onDismiss = { showRadioPicker = false },
+                )
+            }
+
+            // Never interrupt an active workout with the update popup; it waits until the workout screen is closed.
+            if (overlay != Overlay.Live && liveState == null) {
+                UpdateAvailableDialog(
+                    availableUpdate,
+                    strings,
+                    onClose = { availableUpdate = null },
+                    onDismissed = { repo.dismissUpdateVersion(it) },
                 )
             }
         }
@@ -1076,4 +1101,32 @@ private fun FlexiblePickerScreen(
     }
 }
 
-private const val APP_VERSION_LABEL = "v1.17"
+@Composable
+private fun UpdateAvailableDialog(
+    update: VersionResponse?,
+    strings: AppStrings,
+    onClose: () -> Unit,
+    onDismissed: (String) -> Unit,
+) {
+    if (update == null) return
+    fun dismiss() {
+        onDismissed(update.latestVersion)
+        onClose()
+    }
+    val tag = update.tag?.trim()?.takeIf { it.isNotEmpty() }
+        ?: ("v" + update.latestVersion.trim().removePrefix("v").removePrefix("V"))
+    AlertDialog(
+        onDismissRequest = { dismiss() },
+        title = { Text(strings.updateAvailableTitle, color = biobeatColors().onBackground, fontWeight = FontWeight.Bold) },
+        text = { Text(strings.updateAvailableBody(tag), color = TextMuted) },
+        confirmButton = {
+            TextButton(onClick = {
+                dismiss()
+                openUrl(update.url.trim().ifBlank { WEBSITE_URL })
+            }) { Text(strings.updateOpenWebsite, color = Cyan, fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = {
+            TextButton(onClick = { dismiss() }) { Text(strings.updateLater, color = TextMuted) }
+        },
+    )
+}

@@ -174,6 +174,14 @@ data class KudosResponse(
 )
 
 @Serializable
+data class VersionResponse(
+    val ok: Boolean = true,
+    val latestVersion: String = "",
+    val tag: String? = null,
+    val url: String = "https://biobeat-run.vercel.app/",
+)
+
+@Serializable
 data class TeamPlanResponse(
     val workouts: List<TeamExtraWorkout> = emptyList(),
 )

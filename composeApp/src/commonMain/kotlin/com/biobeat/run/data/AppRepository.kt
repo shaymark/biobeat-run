@@ -9,6 +9,7 @@ import com.biobeat.run.domain.Gamification
 import com.biobeat.run.domain.SpeedStats
 import com.biobeat.run.domain.ThemeMode
 import com.biobeat.run.domain.UserProfile
+import com.biobeat.run.domain.normalizeVersion
 import com.biobeat.run.domain.containsHebrew
 import com.biobeat.run.platform.FileStore
 import com.biobeat.run.platform.randomId
@@ -37,6 +38,8 @@ data class PersistedState(
     val pendingTeamWorkoutIds: List<String> = emptyList(),
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
+    /** Latest app version the user dismissed in the update popup (normalized, e.g. "1.19"). */
+    val dismissedUpdateVersion: String? = null,
 )
 
 internal fun recoverUnverifiedWorkouts(state: PersistedState): PersistedState {
@@ -418,6 +421,19 @@ class AppRepository private constructor(
         }
         val teamOk = if (ok && !_state.value.needsReauth) publishPendingTeamWorkouts() else _state.value.pendingTeamWorkoutIds.isEmpty()
         return ok && teamOk
+    }
+
+    /** Remembers that the update popup for [version] was shown/dismissed, so it appears only once per version. */
+    fun dismissUpdateVersion(version: String) {
+        val normalized = normalizeVersion(version)
+        if (normalized.isEmpty()) return
+        persist(_state.value.copy(dismissedUpdateVersion = normalized))
+    }
+
+    /** Latest release info from the server; null on any network/server error so startup is never affected. */
+    suspend fun checkForUpdate(): VersionResponse? {
+        val result = runCatching { api.latestVersion() }.getOrNull() ?: return null
+        return if (result.ok && result.latestVersion.isNotBlank()) result else null
     }
 
     suspend fun refreshSocial(): LeaderboardResponse? {

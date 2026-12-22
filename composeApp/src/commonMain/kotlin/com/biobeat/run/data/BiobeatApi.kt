@@ -125,6 +125,11 @@ class BiobeatApi(
         return parsed
     }
 
+    suspend fun latestVersion(): VersionResponse {
+        val response = client.get("$API_BASE/api/version")
+        return parseSuccessBody(response)
+    }
+
     suspend fun teamPlan(): TeamPlanResponse {
         val response = client.get("$API_BASE/api/plan")
         return parseSuccessBody(response)

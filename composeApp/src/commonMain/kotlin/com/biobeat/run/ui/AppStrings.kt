@@ -148,6 +148,9 @@ data class AppStrings(
     val missingToken: String,
     val missingServerToken: String,
     val invalidServerResponse: String,
+    val updateAvailableTitle: String,
+    val updateOpenWebsite: String,
+    val updateLater: String,
     val tooManyAttempts: String,
     val serverUnavailable: String,
     val emailRequired: String,
@@ -281,6 +284,9 @@ data class AppStrings(
         if (isHebrew) "סט $set מתוך $total" else "Set $set of $total"
 
     fun sliderLabel(label: String, value: Int): String = "$label: $value"
+
+    fun updateAvailableBody(tag: String): String =
+        if (isHebrew) "גרסה $tag של Biobeat Run זמינה עכשיו באתר." else "Biobeat Run $tag is now available on the website."
 }
 
 fun appStringsFor(language: ResolvedLanguage): AppStrings =
@@ -419,6 +425,9 @@ fun hebrewAppStrings(): AppStrings = AppStrings(
     missingToken = "חסר אסימון התחברות",
     missingServerToken = "השרת לא החזיר אסימון התחברות",
     invalidServerResponse = "תשובת השרת לא תקינה",
+    updateAvailableTitle = "גרסה חדשה זמינה!",
+    updateOpenWebsite = "לעבור לאתר",
+    updateLater = "אחר כך",
     tooManyAttempts = "יותר מדי ניסיונות. נסו שוב בעוד כמה דקות.",
     serverUnavailable = "השרת אינו זמין כרגע. נסו שוב מאוחר יותר.",
     emailRequired = "נא להזין כתובת אימייל",
@@ -573,6 +582,9 @@ fun englishAppStrings(): AppStrings = AppStrings(
     missingToken = "Missing sign-in token",
     missingServerToken = "The server did not return a sign-in token",
     invalidServerResponse = "The server response was invalid",
+    updateAvailableTitle = "New version available!",
+    updateOpenWebsite = "Open website",
+    updateLater = "Later",
     tooManyAttempts = "Too many attempts. Try again in a few minutes.",
     serverUnavailable = "The server is unavailable right now. Try again later.",
     emailRequired = "Please enter an email address",
