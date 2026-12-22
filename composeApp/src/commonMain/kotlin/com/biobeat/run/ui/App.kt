@@ -77,6 +77,8 @@ import com.biobeat.run.platform.currentTimeMillis
 import com.biobeat.run.platform.openUrl
 import com.biobeat.run.platform.randomId
 import com.biobeat.run.platform.renderRouteSharePng
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import com.biobeat.run.platform.shareWorkout
 import com.biobeat.run.platform.systemLanguageCode
 import com.biobeat.run.radio.RadioController
@@ -422,7 +424,7 @@ private fun daysUntilMarathon(): Int {
     return (remaining / 86_400_000L).toInt().coerceAtLeast(0)
 }
 
-private fun shareCompleted(workout: CompletedWorkout, dark: Boolean, hebrew: Boolean) {
+private suspend fun shareCompleted(workout: CompletedWorkout, dark: Boolean, hebrew: Boolean) {
     val strings = appStringsFor(if (hebrew) ResolvedLanguage.HEBREW else ResolvedLanguage.ENGLISH)
     val run = SpeedStats(workout.runDistanceMeters, workout.runDurationSec)
     val walk = SpeedStats(workout.walkDistanceMeters, workout.walkDurationSec)
@@ -445,7 +447,10 @@ private fun shareCompleted(workout: CompletedWorkout, dark: Boolean, hebrew: Boo
     }
     val spec = workout.toRouteShareImageSpec(dark, hebrew)
     val imagePng = if (workout.route.isNotEmpty()) {
-        renderRouteSharePng(spec)
+        // Load the OSM street-map tiles first (cache hit = instant, otherwise <= ~4s, offline = fallback),
+        // then render off the UI thread so the share button stays responsive.
+        val mappedSpec = spec.withRouteShareMapTiles()
+        withContext(Dispatchers.Default) { renderRouteSharePng(mappedSpec) }
     } else {
         null
     }
@@ -716,9 +721,11 @@ private fun LiveWorkoutScreen(
 private fun SummaryScreen(
     workout: CompletedWorkout,
     newBadges: Set<String>,
-    onShare: () -> Unit,
+    onShare: suspend () -> Unit,
     onDone: () -> Unit,
 ) {
+    val shareScope = rememberCoroutineScope()
+    var sharing by remember(workout.id) { mutableStateOf(false) }
     val strings = appStrings()
     val hebrew = strings.isHebrew
     val run = SpeedStats(workout.runDistanceMeters, workout.runDurationSec)
@@ -771,7 +778,22 @@ private fun SummaryScreen(
                     },
                     walkLine = if (freeRun) null else strings.shareWalkLine(formatKmh(walk.kmh, hebrew), formatPace(walk.paceMinPerKm, hebrew)),
                 )
-                PrimaryButton(strings.shareWorkout, onClick = onShare)
+                PrimaryButton(
+                    if (sharing) strings.sharePreparing else strings.shareWorkout,
+                    loading = sharing,
+                    onClick = {
+                        if (!sharing) {
+                            sharing = true
+                            shareScope.launch {
+                                try {
+                                    onShare()
+                                } finally {
+                                    sharing = false
+                                }
+                            }
+                        }
+                    },
+                )
                 SecondaryButton(strings.backHome, onClick = onDone)
             }
         }

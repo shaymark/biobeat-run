@@ -1,12 +1,14 @@
 package com.biobeat.run.platform
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
-import com.biobeat.run.domain.RouteShareGeometry
+import com.biobeat.run.domain.ROUTE_SHARE_OSM_ATTRIBUTION
+import com.biobeat.run.ui.routeMapProjection
 import com.biobeat.run.domain.RouteShareImageSpec
 import java.io.ByteArrayOutputStream
 
@@ -52,32 +54,52 @@ actual fun renderRouteSharePng(spec: RouteShareImageSpec): ByteArray? {
         stroke.strokeWidth = 2f
         canvas.drawRoundRect(mapRect, 28f, 28f, stroke)
 
+        val mapClip = Path().apply { addRoundRect(mapRect, 28f, 28f, Path.Direction.CW) }
         canvas.save()
-        canvas.clipRect(mapRect)
-        stroke.color = palette.grid.toInt()
-        stroke.strokeWidth = 2f
-        var gridX = mapRect.left + 48f
-        while (gridX < mapRect.right) {
-            canvas.drawLine(gridX, mapRect.top, gridX, mapRect.bottom, stroke)
-            gridX += 72f
+        canvas.clipPath(mapClip)
+
+        // Real OSM street-map tiles underneath the route (same projection as the in-app RouteMap).
+        val tilePaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        var drawnTiles = 0
+        spec.mapTiles.forEach { tile ->
+            val bytes = tile.bytes
+            if (bytes.isEmpty()) return@forEach
+            val bmp = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull() ?: return@forEach
+            val slot = tile.slot
+            val dst = RectF(slot.left, slot.top, slot.right, slot.bottom)
+            if (dst.width() > 0f && dst.height() > 0f) {
+                canvas.drawBitmap(bmp, null, dst, tilePaint)
+                drawnTiles++
+            }
+            bmp.recycle()
         }
-        var gridY = mapRect.top + 48f
-        while (gridY < mapRect.bottom) {
-            canvas.drawLine(mapRect.left, gridY, mapRect.right, gridY, stroke)
-            gridY += 72f
+        val hasMap = drawnTiles > 0
+        if (hasMap) {
+            // Subtle polish so the route and markers stay crisp over the street map.
+            fill.color = if (spec.dark) 0x470B1220 else 0x1FFFFFFF
+            canvas.drawRect(mapRect, fill)
+        } else {
+            stroke.color = palette.grid.toInt()
+            stroke.strokeWidth = 2f
+            var gridX = mapRect.left + 48f
+            while (gridX < mapRect.right) {
+                canvas.drawLine(gridX, mapRect.top, gridX, mapRect.bottom, stroke)
+                gridX += 72f
+            }
+            var gridY = mapRect.top + 48f
+            while (gridY < mapRect.bottom) {
+                canvas.drawLine(mapRect.left, gridY, mapRect.right, gridY, stroke)
+                gridY += 72f
+            }
         }
 
-        val projection = RouteShareGeometry.project(
-            route = spec.route,
-            width = mapRect.width(),
-            height = mapRect.height(),
-            padding = 48f,
-        )
+        val mapProjection = routeMapProjection(spec.route, mapRect.width(), mapRect.height())
+        val projected = spec.route.map { mapProjection.project(it.lat, it.lon, mapRect.width(), mapRect.height()) }
         val unit = width / 1080f
         val haloColor = if (spec.dark) 0xB8000000 else 0xEBFFFFFF
-        if (projection.points.size >= 2) {
+        if (projected.size >= 2) {
             val path = Path()
-            projection.points.forEachIndexed { index, point ->
+            projected.forEachIndexed { index, point ->
                 val x = mapRect.left + point.x
                 val y = mapRect.top + point.y
                 if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
@@ -89,17 +111,34 @@ actual fun renderRouteSharePng(spec: RouteShareImageSpec): ByteArray? {
             stroke.strokeWidth = 14f * unit
             canvas.drawPath(path, stroke)
         }
-        projection.start?.let { start ->
+        projected.firstOrNull()?.let { start ->
             fill.color = haloColor.toInt()
             canvas.drawCircle(mapRect.left + start.x, mapRect.top + start.y, 22f * unit, fill)
             fill.color = palette.start.toInt()
             canvas.drawCircle(mapRect.left + start.x, mapRect.top + start.y, 16f * unit, fill)
         }
-        projection.end?.let { end ->
-            fill.color = haloColor.toInt()
-            canvas.drawCircle(mapRect.left + end.x, mapRect.top + end.y, 22f * unit, fill)
-            fill.color = palette.end.toInt()
-            canvas.drawCircle(mapRect.left + end.x, mapRect.top + end.y, 16f * unit, fill)
+        projected.lastOrNull()?.let { end ->
+            run {
+                fill.color = haloColor.toInt()
+                canvas.drawCircle(mapRect.left + end.x, mapRect.top + end.y, 22f * unit, fill)
+                fill.color = palette.end.toInt()
+                canvas.drawCircle(mapRect.left + end.x, mapRect.top + end.y, 16f * unit, fill)
+            }
+        }
+        if (hasMap) {
+            val attrPaint = textPaint(0xFF1E293B, 20f * unit, bold = false, align = Paint.Align.LEFT)
+            val label = ROUTE_SHARE_OSM_ATTRIBUTION
+            val textW = attrPaint.measureText(label)
+            val padX = 10f * unit
+            val boxH = 30f * unit
+            val boxRight = mapRect.right - 12f * unit
+            val boxBottom = mapRect.bottom - 12f * unit
+            fill.color = 0xCCFFFFFF.toInt()
+            canvas.drawRoundRect(
+                RectF(boxRight - textW - padX * 2f, boxBottom - boxH, boxRight, boxBottom),
+                8f * unit, 8f * unit, fill,
+            )
+            canvas.drawText(label, boxRight - textW - padX, boxBottom - 8f * unit, attrPaint)
         }
         canvas.restore()
 

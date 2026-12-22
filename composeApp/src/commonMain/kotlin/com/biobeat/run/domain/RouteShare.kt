@@ -54,6 +54,8 @@ data class RouteShareImageSpec(
     val speedCaption: String = "מהירות",
     val startCaption: String = "התחלה",
     val endCaption: String = "סיום",
+    /** OSM street-map tiles to draw under the route (empty = styled background fallback). */
+    val mapTiles: List<RouteShareMapTile> = emptyList(),
 ) {
     val palette: RouteSharePalette
         get() = if (dark) DarkRouteSharePalette else LightRouteSharePalette
@@ -184,3 +186,42 @@ fun CompletedWorkout.toRouteShareImageSpec(dark: Boolean, hebrew: Boolean = true
         endCaption = if (hebrew) "סיום" else "Finish",
     )
 }
+
+/** Destination rect (card pixels) of one OSM tile inside the share card map area. */
+data class RouteShareTileSlot(
+    val zoom: Int,
+    val x: Int,
+    val y: Int,
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+)
+
+class RouteShareMapTile(
+    val slot: RouteShareTileSlot,
+    val bytes: ByteArray,
+)
+
+data class RouteShareMapLayout(
+    val mapLeft: Float,
+    val mapTop: Float,
+    val mapWidth: Float,
+    val mapHeight: Float,
+    val zoom: Int,
+    val slots: List<RouteShareTileSlot>,
+) {
+    val mapRight: Float get() = mapLeft + mapWidth
+    val mapBottom: Float get() = mapTop + mapHeight
+
+    /** True when the planned tiles cover the whole map rectangle edge-to-edge (no gray border). */
+    fun coversMapEdgeToEdge(tolerance: Float = 1.5f): Boolean {
+        if (slots.isEmpty()) return false
+        return slots.minOf { it.left } <= mapLeft + tolerance &&
+            slots.minOf { it.top } <= mapTop + tolerance &&
+            slots.maxOf { it.right } >= mapRight - tolerance &&
+            slots.maxOf { it.bottom } >= mapBottom - tolerance
+    }
+}
+
+const val ROUTE_SHARE_OSM_ATTRIBUTION = "© OpenStreetMap"

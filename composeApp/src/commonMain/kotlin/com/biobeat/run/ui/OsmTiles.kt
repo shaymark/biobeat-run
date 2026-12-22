@@ -88,9 +88,9 @@ suspend fun loadOsmTiles(
     if (plan.tiles.isEmpty()) return emptyList()
     val tiles = mutableListOf<OsmTile>()
     for (index in plan.tiles) {
-        val bytes = runCatching {
+        val bytes = OsmTileByteCache.get(index) ?: runCatching {
             api.fetchBytes("https://tile.openstreetmap.org/${index.zoom}/${index.x}/${index.y}.png")
-        }.getOrNull() ?: continue
+        }.getOrNull()?.also { if (isPngBytes(it)) OsmTileByteCache.put(index, it) } ?: continue
         val bitmap = runCatching { bytes.decodeToImageBitmap() }.getOrNull() ?: continue
         tiles += OsmTile(
             bitmap = bitmap,

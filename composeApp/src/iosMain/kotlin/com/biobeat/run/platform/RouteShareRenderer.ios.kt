@@ -1,14 +1,22 @@
 package com.biobeat.run.platform
 
-import com.biobeat.run.domain.RouteShareGeometry
+import com.biobeat.run.domain.ROUTE_SHARE_OSM_ATTRIBUTION
+import com.biobeat.run.ui.routeMapProjection
 import com.biobeat.run.domain.RouteShareImageSpec
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.allocArrayOf
+import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.usePinned
 import platform.CoreGraphics.CGContextAddLineToPoint
 import platform.CoreGraphics.CGContextFillEllipseInRect
 import platform.CoreGraphics.CGContextMoveToPoint
 import platform.CoreGraphics.CGContextRestoreGState
+import platform.CoreGraphics.CGContextAddPath
+import platform.CoreGraphics.CGContextSetLineCap
+import platform.CoreGraphics.CGContextSetLineJoin
+import platform.CoreGraphics.CGLineCap
+import platform.CoreGraphics.CGLineJoin
 import platform.CoreGraphics.CGContextSaveGState
 import platform.CoreGraphics.CGContextSetFillColorWithColor
 import platform.CoreGraphics.CGContextSetLineWidth
@@ -17,6 +25,10 @@ import platform.CoreGraphics.CGContextStrokePath
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGSizeMake
 import platform.Foundation.NSString
+import platform.Foundation.NSData
+import platform.Foundation.create
+import platform.UIKit.UIBezierPath
+import platform.UIKit.UIImage
 import platform.UIKit.NSFontAttributeName
 import platform.UIKit.NSForegroundColorAttributeName
 import platform.UIKit.NSMutableParagraphStyle
@@ -65,35 +77,59 @@ actual fun renderRouteSharePng(spec: RouteShareImageSpec): ByteArray? {
         UIRectFill(CGRectMake(mapLeft, mapTop, mapWidth, mapHeight))
 
         CGContextSaveGState(context)
-        CGContextSetStrokeColorWithColor(context, uiColor(palette.grid).CGColor)
-        CGContextSetLineWidth(context, 2.0)
-        var gridX = mapLeft + 48.0
-        while (gridX < mapLeft + mapWidth) {
-            CGContextMoveToPoint(context, gridX, mapTop)
-            CGContextAddLineToPoint(context, gridX, mapTop + mapHeight)
-            CGContextStrokePath(context)
-            gridX += 72.0
+        val mapRect = CGRectMake(mapLeft, mapTop, mapWidth, mapHeight)
+        CGContextAddPath(context, UIBezierPath.bezierPathWithRoundedRect(mapRect, cornerRadius = 28.0).CGPath)
+        platform.CoreGraphics.CGContextClip(context)
+
+        // Real OSM street-map tiles underneath the route (same projection as the in-app RouteMap).
+        // UIImage.drawInRect draws in UIKit orientation, so tiles are not flipped in this context.
+        var drawnTiles = 0
+        spec.mapTiles.forEach { tile ->
+            val bytes = tile.bytes
+            if (bytes.isEmpty()) return@forEach
+            val image = runCatching { UIImage.imageWithData(bytes.toNSData()) }.getOrNull() ?: return@forEach
+            val slot = tile.slot
+            val w = (slot.right - slot.left).toDouble()
+            val h = (slot.bottom - slot.top).toDouble()
+            if (w > 0.0 && h > 0.0) {
+                image.drawInRect(CGRectMake(slot.left.toDouble(), slot.top.toDouble(), w, h))
+                drawnTiles++
+            }
         }
-        var gridY = mapTop + 48.0
-        while (gridY < mapTop + mapHeight) {
-            CGContextMoveToPoint(context, mapLeft, gridY)
-            CGContextAddLineToPoint(context, mapLeft + mapWidth, gridY)
-            CGContextStrokePath(context)
-            gridY += 72.0
+        val hasMap = drawnTiles > 0
+        if (hasMap) {
+            // Subtle polish so the route and markers stay crisp over the street map.
+            uiColor(if (spec.dark) 0x470B1220 else 0x1FFFFFFF).setFill()
+            UIRectFill(mapRect)
+        } else {
+            CGContextSetStrokeColorWithColor(context, uiColor(palette.grid).CGColor)
+            CGContextSetLineWidth(context, 2.0)
+            var gridX = mapLeft + 48.0
+            while (gridX < mapLeft + mapWidth) {
+                CGContextMoveToPoint(context, gridX, mapTop)
+                CGContextAddLineToPoint(context, gridX, mapTop + mapHeight)
+                CGContextStrokePath(context)
+                gridX += 72.0
+            }
+            var gridY = mapTop + 48.0
+            while (gridY < mapTop + mapHeight) {
+                CGContextMoveToPoint(context, mapLeft, gridY)
+                CGContextAddLineToPoint(context, mapLeft + mapWidth, gridY)
+                CGContextStrokePath(context)
+                gridY += 72.0
+            }
         }
 
-        val projection = RouteShareGeometry.project(
-            route = spec.route,
-            width = mapWidth.toFloat(),
-            height = mapHeight.toFloat(),
-            padding = 48f,
-        )
+        val mapProjection = routeMapProjection(spec.route, mapWidth.toFloat(), mapHeight.toFloat())
+        val projected = spec.route.map { mapProjection.project(it.lat, it.lon, mapWidth.toFloat(), mapHeight.toFloat()) }
         val unit = width / 1080.0
         val halo = if (spec.dark) 0xB8000000 else 0xEBFFFFFF
-        if (projection.points.size >= 2) {
+        CGContextSetLineCap(context, CGLineCap.kCGLineCapRound)
+        CGContextSetLineJoin(context, CGLineJoin.kCGLineJoinRound)
+        if (projected.size >= 2) {
             CGContextSetStrokeColorWithColor(context, uiColor(halo).CGColor)
             CGContextSetLineWidth(context, 22.0 * unit)
-            projection.points.forEachIndexed { index, point ->
+            projected.forEachIndexed { index, point ->
                 val x = mapLeft + point.x
                 val y = mapTop + point.y
                 if (index == 0) CGContextMoveToPoint(context, x.toDouble(), y.toDouble())
@@ -102,7 +138,7 @@ actual fun renderRouteSharePng(spec: RouteShareImageSpec): ByteArray? {
             CGContextStrokePath(context)
             CGContextSetStrokeColorWithColor(context, uiColor(palette.route).CGColor)
             CGContextSetLineWidth(context, 14.0 * unit)
-            projection.points.forEachIndexed { index, point ->
+            projected.forEachIndexed { index, point ->
                 val x = mapLeft + point.x
                 val y = mapTop + point.y
                 if (index == 0) CGContextMoveToPoint(context, x.toDouble(), y.toDouble())
@@ -110,7 +146,7 @@ actual fun renderRouteSharePng(spec: RouteShareImageSpec): ByteArray? {
             }
             CGContextStrokePath(context)
         }
-        projection.start?.let { start ->
+        projected.firstOrNull()?.let { start ->
             CGContextSetFillColorWithColor(context, uiColor(halo).CGColor)
             CGContextFillEllipseInRect(
                 context,
@@ -122,7 +158,7 @@ actual fun renderRouteSharePng(spec: RouteShareImageSpec): ByteArray? {
                 CGRectMake(mapLeft + start.x - 16.0 * unit, mapTop + start.y - 16.0 * unit, 32.0 * unit, 32.0 * unit),
             )
         }
-        projection.end?.let { end ->
+        projected.lastOrNull()?.let { end ->
             CGContextSetFillColorWithColor(context, uiColor(halo).CGColor)
             CGContextFillEllipseInRect(
                 context,
@@ -133,6 +169,19 @@ actual fun renderRouteSharePng(spec: RouteShareImageSpec): ByteArray? {
                 context,
                 CGRectMake(mapLeft + end.x - 16.0 * unit, mapTop + end.y - 16.0 * unit, 32.0 * unit, 32.0 * unit),
             )
+        }
+        if (hasMap) {
+            val label = ROUTE_SHARE_OSM_ATTRIBUTION
+            val boxW = 150.0 * unit
+            val boxH = 30.0 * unit
+            val boxRight = mapLeft + mapWidth - 12.0 * unit
+            val boxBottom = mapTop + mapHeight - 12.0 * unit
+            uiColor(0xCCFFFFFF).setFill()
+            UIBezierPath.bezierPathWithRoundedRect(
+                CGRectMake(boxRight - boxW, boxBottom - boxH, boxW, boxH),
+                cornerRadius = 8.0 * unit,
+            ).fill()
+            drawText(label, boxRight - boxW, boxBottom - boxH + 3.0 * unit, 19.0 * unit, 0xFF1E293B, bold = false, rightAligned = false, boxWidth = boxW, center = true)
         }
         CGContextRestoreGState(context)
 
@@ -209,6 +258,11 @@ private fun drawText(
         CGRectMake(x, y, width, size + 12.0),
         withAttributes = attributes,
     )
+}
+
+@OptIn(ExperimentalForeignApi::class)
+private fun ByteArray.toNSData(): NSData = memScoped {
+    if (isEmpty()) NSData() else NSData.create(bytes = allocArrayOf(this@toNSData), length = size.toULong())
 }
 
 @OptIn(ExperimentalForeignApi::class)
