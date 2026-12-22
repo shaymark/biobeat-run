@@ -79,6 +79,7 @@ import com.biobeat.run.platform.randomId
 import com.biobeat.run.platform.renderRouteSharePng
 import com.biobeat.run.platform.shareWorkout
 import com.biobeat.run.platform.systemLanguageCode
+import com.biobeat.run.radio.RadioController
 import com.biobeat.run.workout.AppWorkoutHolder
 import com.biobeat.run.workout.WorkoutRuntime
 import kotlinx.coroutines.delay
@@ -117,9 +118,15 @@ fun BiobeatRunApp() {
         ) {
             val scope = rememberCoroutineScope()
             val runtime = AppWorkoutHolder.runtime
+            val radio = remember { AppWorkoutHolder.radio }
             val liveState by runtime.state.collectAsState()
             var tab by remember { mutableStateOf(Tab.HOME) }
             var overlay by remember { mutableStateOf<Overlay>(Overlay.None) }
+            var showRadioPicker by remember { mutableStateOf(false) }
+
+            LaunchedEffect(Unit) {
+                runtime.restoreIfNeeded()
+            }
 
             LaunchedEffect(liveState != null, overlay) {
                 if (liveState != null && overlay == Overlay.None) {
@@ -191,6 +198,10 @@ fun BiobeatRunApp() {
             val shareDarkTheme = biobeatColors().isDark
 
             fun goBack() {
+                if (showRadioPicker) {
+                    showRadioPicker = false
+                    return
+                }
                 if (confirmLeaveWorkout) {
                     confirmLeaveWorkout = false
                     return
@@ -209,7 +220,7 @@ fun BiobeatRunApp() {
                 }
             }
 
-            PlatformBackHandler(enabled = overlay != Overlay.None || confirmLeaveWorkout) { goBack() }
+            PlatformBackHandler(enabled = overlay != Overlay.None || confirmLeaveWorkout || showRadioPicker) { goBack() }
 
             if (confirmLeaveWorkout) {
                 AlertDialog(
@@ -255,6 +266,8 @@ fun BiobeatRunApp() {
                                         profile = profile,
                                         workouts = persisted.workouts,
                                         social = social,
+                                        radio = radio,
+                                        onOpenRadio = { showRadioPicker = true },
                                         onStart = { overlay = Overlay.Start(it) },
                                         onFreeRun = { overlay = Overlay.Start(TrainingPlan.freeRun()) },
                                         onCustom = { overlay = Overlay.Custom },
@@ -313,6 +326,8 @@ fun BiobeatRunApp() {
                 )
                 Overlay.Live -> LiveWorkoutScreen(
                     runtime = runtime,
+                    radio = radio,
+                    onOpenRadio = { showRadioPicker = true },
                     onBack = { goBack() },
                     onFinished = { workout ->
                         val badges = repo.addWorkout(workout)
@@ -379,6 +394,13 @@ fun BiobeatRunApp() {
                     },
                 )
             }
+
+            if (showRadioPicker) {
+                RadioPickerSheet(
+                    radio = radio,
+                    onDismiss = { showRadioPicker = false },
+                )
+            }
         }
     }
 }
@@ -435,6 +457,8 @@ private fun HomeScreen(
     profile: UserProfile,
     workouts: List<CompletedWorkout>,
     social: LeaderboardResponse?,
+    radio: RadioController,
+    onOpenRadio: () -> Unit,
     onStart: (WorkoutDefinition) -> Unit,
     onFreeRun: () -> Unit,
     onCustom: () -> Unit,
@@ -471,6 +495,7 @@ private fun HomeScreen(
                 StatChip(strings.plan, "${PlanAdherence.planAdherencePct(workouts)}%")
             }
             WeeklyKmMeter(team?.weeklyKm ?: 0.0, team?.weeklyGoalKm ?: 80.0, team?.weeklyWorkouts ?: 0)
+            RadioMiniBar(radio = radio, onOpenPicker = onOpenRadio)
             SecondaryButton(strings.freeRun, onClick = onFreeRun)
             SecondaryButton(strings.createWorkout, onClick = onCustom)
             TextButton(onClick = onTips) { Text(strings.trainingTips, color = Cyan) }
@@ -598,6 +623,8 @@ private fun StartWorkoutScreen(
 @Composable
 private fun LiveWorkoutScreen(
     runtime: WorkoutRuntime,
+    radio: RadioController,
+    onOpenRadio: () -> Unit,
     onBack: () -> Unit,
     onFinished: (CompletedWorkout) -> Unit,
 ) {
@@ -650,6 +677,8 @@ private fun LiveWorkoutScreen(
                 }
             }
             Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                RadioMiniBar(radio = radio, onOpenPicker = onOpenRadio)
+                Spacer(Modifier.height(10.dp))
                 if (askDistance) {
                     OutlinedTextField(confirmDistance, { confirmDistance = it }, label = { Text(strings.treadmillDistanceMeters) })
                     Spacer(Modifier.height(8.dp))

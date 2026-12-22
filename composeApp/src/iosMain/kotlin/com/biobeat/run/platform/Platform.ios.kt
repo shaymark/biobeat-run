@@ -2,6 +2,7 @@ package com.biobeat.run.platform
 
 import com.biobeat.run.domain.IntervalPhase
 import com.biobeat.run.domain.RoutePoint
+import com.biobeat.run.radio.RadioDuckingBridge
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCSignatureOverride
 import kotlinx.cinterop.addressOf
@@ -103,6 +104,12 @@ private class IosDuckingSession {
     )
 
     private fun activate() {
+        RadioDuckingBridge.notifyDucking(true)
+        if (RadioDuckingBridge.isRadioActive()) {
+            // Built-in radio already holds AVAudioSessionCategoryPlayback active;
+            // ducking its AVPlayer volume directly avoids interrupting playback.
+            return
+        }
         val session = AVAudioSession.sharedInstance()
         session.setCategory(
             category = AVAudioSessionCategoryPlayback,
@@ -116,6 +123,11 @@ private class IosDuckingSession {
     }
 
     private fun deactivate() {
+        RadioDuckingBridge.notifyDucking(false)
+        if (RadioDuckingBridge.isRadioActive()) {
+            // Do not deactivate the audio session while built-in radio is playing.
+            return
+        }
         AVAudioSession.sharedInstance().setActive(
             active = false,
             withOptions = AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation,

@@ -66,6 +66,7 @@ class WorkoutRuntime(
     private val clock: TimeProvider = SystemTimeProvider,
     private val keepAlive: WorkoutKeepAlive = PlatformWorkoutKeepAlive,
     private val indoorNotifier: IndoorIntervalNotifier = PlatformIndoorIntervalNotifier,
+    private val checkpointStore: ActiveWorkoutCheckpointStore = NoOpActiveWorkoutCheckpointStore,
 ) {
     private val _state = MutableStateFlow<LiveWorkoutState?>(null)
     val state: StateFlow<LiveWorkoutState?> = _state
@@ -80,6 +81,7 @@ class WorkoutRuntime(
     private var halfwaySpoken = false
     private var lastSpokenPace = false
     private var lastTickAtMs = 0L
+    private var lastCheckpointSavedAtMs = 0L
 
     fun start(definition: WorkoutDefinition, outdoor: Boolean, withWarmupCooldown: Boolean) {
         stopInternal(clear = true)
@@ -105,8 +107,95 @@ class WorkoutRuntime(
             )
         }
         publish(null)
+        saveCheckpoint(force = true)
         updateKeepAlive()
         syncIndoorIntervalNotifications()
+        startTicker()
+    }
+
+    /**
+     * Restores an active workout from the persisted checkpoint (for example after Android
+     * kills and restarts the process mid-run). Returns true if an active workout is running
+     * or was successfully restored; returns false if no valid active workout exists.
+     */
+    fun restoreIfNeeded(): Boolean {
+        if (_state.value != null) return true
+        val cp = checkpointStore.load() ?: return false
+        val now = clock.nowMs()
+        if (cp.completed || now - cp.savedAtMs > FileActiveWorkoutCheckpointStore.MAX_AGE_MS) {
+            checkpointStore.clear()
+            return false
+        }
+        val restoredEngine = IntervalEngine(cp.intervals)
+        restoredEngine.restore(
+            currentIndex = cp.currentIndex,
+            remainingSec = cp.remainingSec,
+            elapsedInIntervalSec = cp.elapsedInIntervalSec,
+            totalElapsedSec = cp.totalElapsedSec,
+            paused = cp.paused,
+            completed = cp.completed,
+            skippedWarmup = cp.skippedWarmup,
+        )
+        val restoredTracker = LiveDistanceTracker(workoutStartedAtMs = cp.startedAtMs)
+        restoredTracker.restore(
+            savedRoute = cp.route,
+            savedTotalDistanceMeters = cp.totalDistanceMeters,
+            savedRunDistanceMeters = cp.runDistanceMeters,
+            savedWalkDistanceMeters = cp.walkDistanceMeters,
+            savedRunDurationSec = cp.runDurationSec,
+            savedWalkDurationSec = cp.walkDurationSec,
+        )
+        definition = cp.definition
+        outdoor = cp.outdoor
+        startedAt = cp.startedAtMs
+        lastTickAtMs = cp.lastTickAtMs
+        engine = restoredEngine
+        tracker = restoredTracker
+        halfwaySpoken = cp.halfwaySpoken
+        lastSpokenPace = cp.lastSpokenPace
+
+        // Catch up silently over wall-clock time elapsed while process was dead (if not paused).
+        if (!cp.paused && !cp.completed) {
+            val missedSec = ((now - cp.lastTickAtMs).coerceAtLeast(0L) / 1000L).toInt()
+            if (missedSec > 0) {
+                lastTickAtMs = cp.lastTickAtMs + missedSec * 1000L
+                repeat(missedSec) {
+                    val before = restoredEngine.snapshot()
+                    if (before.paused || before.completed) return@repeat
+                    restoredEngine.tick(1)
+                    restoredTracker.addPhaseSeconds(before.phase, 1)
+                }
+            }
+        } else {
+            lastTickAtMs = now
+        }
+        lastPhase = restoredEngine.snapshot().phase
+
+        publish(null)
+        val restoredState = _state.value
+        if (restoredState != null && !restoredState.finished) {
+            keepAlive.start(liveKeepAliveStatus(restoredState, uiHebrew(), uiStrings().pausedStatus))
+            if (outdoor) {
+                location.start(
+                    phaseProvider = { engine?.snapshot()?.phase ?: IntervalPhase.WALK },
+                    listener = object : LocationListener {
+                        override fun onPoint(point: RoutePoint) {
+                            onLocation(point)
+                        }
+                    },
+                )
+            }
+            syncIndoorIntervalNotifications()
+            saveCheckpoint(force = true)
+            startTicker()
+        } else {
+            saveCheckpoint(force = true)
+        }
+        return true
+    }
+
+    private fun startTicker() {
+        ticker?.cancel()
         ticker = scope.launch {
             while (isActive) {
                 delay(1000)
@@ -160,12 +249,14 @@ class WorkoutRuntime(
                 voice.vibrate()
                 tracker.tick(clock.nowMs())
                 publish(uiStrings().workoutComplete)
+                saveCheckpoint(force = true)
                 updateKeepAlive()
                 stopSensors()
                 return false
             }
         }
         publish(null)
+        saveCheckpoint(force = false)
         updateKeepAlive()
         return true
     }
@@ -177,6 +268,7 @@ class WorkoutRuntime(
         indoorNotifier.cancel()
         voice.speak("Workout paused.")
         publish(uiStrings().pausedStatus)
+        saveCheckpoint(force = true)
         updateKeepAlive()
     }
 
@@ -185,6 +277,7 @@ class WorkoutRuntime(
         lastTickAtMs = clock.nowMs()
         voice.speak("Let's keep going.")
         publish(null)
+        saveCheckpoint(force = true)
         updateKeepAlive()
         syncIndoorIntervalNotifications()
     }
@@ -198,10 +291,12 @@ class WorkoutRuntime(
         }
         if (after.completed) {
             publish(uiStrings().workoutComplete)
+            saveCheckpoint(force = true)
             updateKeepAlive()
             stopSensors()
         } else {
             publish(null)
+            saveCheckpoint(force = true)
             updateKeepAlive()
             syncIndoorIntervalNotifications()
         }
@@ -252,6 +347,7 @@ class WorkoutRuntime(
             week = def.week,
             day = def.day,
         )
+        checkpointStore.clear()
         publish(uiStrings().workoutComplete)
         _state.value = _state.value?.copy(finished = true)
         return workout
@@ -263,7 +359,41 @@ class WorkoutRuntime(
         tracker.addPoint(point, receivedAtMs = clock.nowMs())
         tracker.tick(point.timestampMs)
         publish(null)
+        saveCheckpoint(force = false)
         updateKeepAlive()
+    }
+
+    private fun saveCheckpoint(force: Boolean) {
+        val def = definition ?: return
+        val snap = engine?.snapshot() ?: return
+        val now = clock.nowMs()
+        if (!force && now - lastCheckpointSavedAtMs < CHECKPOINT_INTERVAL_MS) return
+        lastCheckpointSavedAtMs = now
+        checkpointStore.save(
+            ActiveWorkoutCheckpoint(
+                definition = def,
+                intervals = snap.intervals,
+                currentIndex = snap.currentIndex,
+                remainingSec = snap.remainingSec,
+                elapsedInIntervalSec = snap.elapsedInIntervalSec,
+                totalElapsedSec = snap.totalElapsedSec,
+                paused = snap.paused,
+                completed = snap.completed,
+                skippedWarmup = snap.skippedWarmup,
+                outdoor = outdoor,
+                startedAtMs = startedAt,
+                lastTickAtMs = lastTickAtMs,
+                totalDistanceMeters = tracker.totalDistanceMeters,
+                runDistanceMeters = tracker.runDistanceMeters,
+                walkDistanceMeters = tracker.walkDistanceMeters,
+                runDurationSec = tracker.runDurationSec,
+                walkDurationSec = tracker.walkDurationSec,
+                route = tracker.route,
+                halfwaySpoken = halfwaySpoken,
+                lastSpokenPace = lastSpokenPace,
+                savedAtMs = now,
+            ),
+        )
     }
 
     private fun maybeEncourage(before: IntervalSnapshot, after: IntervalSnapshot) {
@@ -343,7 +473,14 @@ class WorkoutRuntime(
 
     private fun stopInternal(clear: Boolean) {
         stopSensors()
-        if (clear) _state.value = null
+        if (clear) {
+            checkpointStore.clear()
+            _state.value = null
+        }
+    }
+
+    companion object {
+        private const val CHECKPOINT_INTERVAL_MS = 5_000L
     }
 
     fun shutdown() {

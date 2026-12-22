@@ -26,6 +26,7 @@ import com.biobeat.run.BiobeatApp
 import com.biobeat.run.WorkoutForegroundService
 import com.biobeat.run.domain.IntervalPhase
 import com.biobeat.run.domain.RoutePoint
+import com.biobeat.run.radio.RadioDuckingBridge
 import java.io.File
 import java.util.Locale
 import java.util.UUID
@@ -76,12 +77,14 @@ actual class VoiceCoach actual constructor() : VoiceOutput, TextToSpeech.OnInitL
 
     private val ducking = AnnouncementDucking(
         acquire = {
+            RadioDuckingBridge.notifyDucking(true)
             try {
                 audioManager.requestAudioFocus(focusRequest)
             } catch (_: Exception) {
             }
         },
         release = {
+            RadioDuckingBridge.notifyDucking(false)
             try {
                 audioManager.abandonAudioFocusRequest(focusRequest)
             } catch (_: Exception) {

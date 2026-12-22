@@ -19,9 +19,9 @@ enum class WorkoutKind {
     TEAM_EXTRA,
 }
 
-@Serializable
 const val OPEN_ENDED_DURATION_SEC = 12 * 3600
 
+@Serializable
 data class IntervalSpec(
     val phase: IntervalPhase,
     val durationSec: Int,

@@ -96,6 +96,24 @@ class IntervalEngine(
         return snapshot()
     }
 
+    fun restore(
+        currentIndex: Int,
+        remainingSec: Int,
+        elapsedInIntervalSec: Int,
+        totalElapsedSec: Int,
+        paused: Boolean,
+        completed: Boolean,
+        skippedWarmup: Boolean,
+    ) {
+        this.index = currentIndex.coerceIn(0, timeline.lastIndex)
+        this.remaining = remainingSec.coerceAtLeast(0)
+        this.elapsedInInterval = elapsedInIntervalSec.coerceAtLeast(0)
+        this.totalElapsed = totalElapsedSec.coerceAtLeast(0)
+        this.paused = paused
+        this.completed = completed
+        this.skippedWarmup = skippedWarmup
+    }
+
     fun finish(): IntervalSnapshot {
         completed = true
         paused = true

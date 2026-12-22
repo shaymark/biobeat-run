@@ -13,6 +13,8 @@ import androidx.core.app.NotificationCompat
 import com.biobeat.run.domain.AppLocale
 import com.biobeat.run.platform.systemLanguageCode
 import com.biobeat.run.ui.appStringsFor
+import com.biobeat.run.workout.AppWorkoutHolder
+import com.biobeat.run.workout.liveKeepAliveStatus
 
 class WorkoutForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
@@ -23,9 +25,33 @@ class WorkoutForegroundService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val status = intent?.getStringExtra(EXTRA_STATUS)
-            ?: lastStatus
-            ?: appStringsFor(AppLocale.resolved(systemLanguageCode())).activeWorkout
+
+        val explicitStatus = intent?.getStringExtra(EXTRA_STATUS)?.takeIf { it.isNotBlank() }
+        val status: String? = when {
+            explicitStatus != null -> explicitStatus
+            else -> {
+                // Process was restarted by the OS (intent == null) or started without status.
+                // Attempt to restore an active workout checkpoint; if none exists, stop
+                // immediately so an orphan blank "אימון פעיל" notification can never stay stuck.
+                val restored = AppWorkoutHolder.runtime.restoreIfNeeded()
+                val live = AppWorkoutHolder.runtime.state.value
+                if (restored && live != null && !live.finished) {
+                    val hebrew = AppLocale.isHebrew(systemLanguageCode())
+                    val strings = appStringsFor(AppLocale.resolved(systemLanguageCode()))
+                    liveKeepAliveStatus(live, hebrew, strings.pausedStatus)
+                } else {
+                    null
+                }
+            }
+        }
+
+        if (status == null) {
+            lastStatus = null
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         lastStatus = status
         val notification = buildNotification(this, status)
         if (Build.VERSION.SDK_INT >= 29) {

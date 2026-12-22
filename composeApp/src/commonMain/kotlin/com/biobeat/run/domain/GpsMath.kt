@@ -163,6 +163,27 @@ class LiveDistanceTracker(
         walkDistanceMeters = totalMeters - runDistanceMeters
     }
 
+    fun restore(
+        savedRoute: List<RoutePoint>,
+        savedTotalDistanceMeters: Double,
+        savedRunDistanceMeters: Double,
+        savedWalkDistanceMeters: Double,
+        savedRunDurationSec: Int,
+        savedWalkDurationSec: Int,
+    ) {
+        points.clear()
+        points.addAll(savedRoute)
+        window.clear()
+        savedRoute.takeLast(6).forEach { window.addLast(it) }
+        totalDistanceMeters = savedTotalDistanceMeters.coerceAtLeast(0.0)
+        runDistanceMeters = savedRunDistanceMeters.coerceAtLeast(0.0)
+        walkDistanceMeters = savedWalkDistanceMeters.coerceAtLeast(0.0)
+        runDurationSec = savedRunDurationSec.coerceAtLeast(0)
+        walkDurationSec = savedWalkDurationSec.coerceAtLeast(0)
+        currentSpeedKmh = 0.0
+        lastMovementAtMs = savedRoute.lastOrNull()?.timestampMs ?: 0L
+    }
+
     fun runStats(): SpeedStats = SpeedStats(runDistanceMeters, runDurationSec)
     fun walkStats(): SpeedStats = SpeedStats(walkDistanceMeters, walkDurationSec)
 

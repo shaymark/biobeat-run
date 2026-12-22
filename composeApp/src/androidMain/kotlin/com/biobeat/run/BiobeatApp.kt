@@ -25,6 +25,8 @@ class BiobeatApp : Application() {
             )
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
+        // Restore any active workout checkpoint if the process was restarted by the OS.
+        runCatching { com.biobeat.run.workout.AppWorkoutHolder.runtime.restoreIfNeeded() }
     }
 
     companion object {
