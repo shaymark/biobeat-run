@@ -8,14 +8,19 @@ import android.net.Uri
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.core.content.FileProvider
 import com.biobeat.run.BiobeatApp
 import com.biobeat.run.WorkoutForegroundService
@@ -46,22 +51,115 @@ actual class VoiceCoach actual constructor() : VoiceOutput, TextToSpeech.OnInitL
     private val tts = TextToSpeech(BiobeatApp.instance, this)
     private var ready = false
     private val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 80)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val audioManager =
+        BiobeatApp.instance.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+    /**
+     * Navigation-guidance speech attributes: the usage Android's audio policy treats as a
+     * spoken prompt, so other apps (Spotify, YouTube Music, etc.) duck instead of pausing.
+     */
+    private val speechAttributes: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { /* ducking only; nothing to pause */ }
+
+    // minSdk is 26, so AudioFocusRequest is always available.
+    private val focusRequest: AudioFocusRequest =
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(speechAttributes)
+            .setOnAudioFocusChangeListener(focusListener, mainHandler)
+            .setWillPauseWhenDucked(false)
+            .build()
+
+    private val ducking = AnnouncementDucking(
+        acquire = {
+            try {
+                audioManager.requestAudioFocus(focusRequest)
+            } catch (_: Exception) {
+            }
+        },
+        release = {
+            try {
+                audioManager.abandonAudioFocusRequest(focusRequest)
+            } catch (_: Exception) {
+            }
+        },
+    )
+
+    private val utteranceTokens = HashMap<String, Long>()
+    private val utteranceTimeouts = HashMap<String, Runnable>()
+    private var utteranceSeq = 0L
+
+    init {
+        tts.setAudioAttributes(speechAttributes)
+        tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) = Unit
+
+            override fun onDone(utteranceId: String?) = finishUtterance(utteranceId)
+
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) = finishUtterance(utteranceId)
+
+            override fun onError(utteranceId: String?, errorCode: Int) = finishUtterance(utteranceId)
+
+            override fun onStop(utteranceId: String?, interrupted: Boolean) = finishUtterance(utteranceId)
+        })
+    }
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             tts.language = Locale.US
+            tts.setAudioAttributes(speechAttributes)
             ready = true
         }
     }
 
     actual override fun speak(text: String) {
-        if (ready) {
-            tts.speak(text, TextToSpeech.QUEUE_ADD, null, "biobeat-${System.currentTimeMillis()}")
+        if (!ready || text.isBlank()) return
+        val token = ducking.begin()
+        val id = "biobeat-${++utteranceSeq}-${System.currentTimeMillis()}"
+        synchronized(utteranceTokens) { utteranceTokens[id] = token }
+        val params = Bundle().apply {
+            putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
         }
+        val result = try {
+            tts.speak(text, TextToSpeech.QUEUE_ADD, params, id)
+        } catch (_: Exception) {
+            TextToSpeech.ERROR
+        }
+        if (result != TextToSpeech.SUCCESS) {
+            finishUtterance(id)
+            return
+        }
+        // Fallback in case the engine never calls onDone/onError/onStop.
+        val timeout = Runnable { finishUtterance(id) }
+        synchronized(utteranceTokens) {
+            if (utteranceTokens.containsKey(id)) utteranceTimeouts[id] = timeout
+            else return
+        }
+        mainHandler.postDelayed(timeout, AnnouncementDucking.speechTimeoutMs(text))
+    }
+
+    private fun finishUtterance(utteranceId: String?) {
+        if (utteranceId == null) return
+        val token: Long
+        synchronized(utteranceTokens) {
+            token = utteranceTokens.remove(utteranceId) ?: return
+            utteranceTimeouts.remove(utteranceId)?.let { mainHandler.removeCallbacks(it) }
+        }
+        ducking.end(token)
     }
 
     actual override fun beep() {
-        tone.startTone(ToneGenerator.TONE_PROP_BEEP, 180)
+        val token = ducking.begin()
+        try {
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP, 180)
+        } catch (_: Exception) {
+        }
+        mainHandler.postDelayed({ ducking.end(token) }, AnnouncementDucking.BEEP_HOLD_MS)
     }
 
     actual override fun vibrate() {
@@ -83,6 +181,12 @@ actual class VoiceCoach actual constructor() : VoiceOutput, TextToSpeech.OnInitL
         tts.stop()
         tts.shutdown()
         tone.release()
+        synchronized(utteranceTokens) {
+            utteranceTimeouts.values.forEach { mainHandler.removeCallbacks(it) }
+            utteranceTimeouts.clear()
+            utteranceTokens.clear()
+        }
+        ducking.endAll()
     }
 }
 

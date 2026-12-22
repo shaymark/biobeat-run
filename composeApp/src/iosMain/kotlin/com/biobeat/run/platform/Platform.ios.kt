@@ -3,13 +3,18 @@ package com.biobeat.run.platform
 import com.biobeat.run.domain.IntervalPhase
 import com.biobeat.run.domain.RoutePoint
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.ObjCSignatureOverride
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
 import platform.AVFAudio.AVAudioSession
 import platform.AVFAudio.AVAudioSessionCategoryOptionDuckOthers
 import platform.AVFAudio.AVAudioSessionCategoryOptionMixWithOthers
+import platform.AVFAudio.AVAudioSessionCategoryOptionInterruptSpokenAudioAndMixWithOthers
 import platform.AVFAudio.AVAudioSessionCategoryPlayback
+import platform.AVFAudio.AVAudioSessionModeVoicePrompt
+import platform.AVFAudio.AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation
+import platform.AVFAudio.AVSpeechSynthesizerDelegateProtocol
 import platform.AVFAudio.AVSpeechBoundary
 import platform.AVFAudio.AVSpeechSynthesisVoice
 import platform.AVFAudio.AVSpeechSynthesizer
@@ -42,7 +47,11 @@ import platform.UIKit.UIApplication
 import platform.UIKit.UIImage
 import platform.UIKit.UIImpactFeedbackGenerator
 import platform.UIKit.UIImpactFeedbackStyle
+import platform.darwin.DISPATCH_TIME_NOW
 import platform.darwin.NSObject
+import platform.darwin.dispatch_after
+import platform.darwin.dispatch_get_main_queue
+import platform.darwin.dispatch_time
 
 actual fun currentTimeMillis(): Long =
     (NSDate().timeIntervalSince1970 * 1000.0).toLong()
@@ -74,34 +83,101 @@ actual class FileStore actual constructor() {
     }
 }
 
+/**
+ * iOS ducking for workout announcements.
+ *
+ * Background music on iPhone is ducked only while our audio session is active with
+ * DuckOthers. So the session is activated right before a cue starts and deactivated with
+ * NotifyOthersOnDeactivation once the last queued utterance/beep has finished, which tells
+ * Spotify / Apple Music to restore full volume. Previously the session was activated once
+ * and never deactivated, and nothing tracked when speech ended.
+ */
 @OptIn(ExperimentalForeignApi::class)
-private fun configureWorkoutAudioSession() {
-    val session = AVAudioSession.sharedInstance()
-    session.setCategory(
-        category = AVAudioSessionCategoryPlayback,
-        mode = null,
-        options = AVAudioSessionCategoryOptionDuckOthers or AVAudioSessionCategoryOptionMixWithOthers,
-        error = null,
+private class IosDuckingSession {
+    private val pendingUtterances = HashMap<AVSpeechUtterance, Long>()
+    private var generation = 0L
+
+    val ducking = AnnouncementDucking(
+        acquire = { activate() },
+        release = { deactivate() },
     )
-    session.setActive(active = true, error = null)
+
+    private fun activate() {
+        val session = AVAudioSession.sharedInstance()
+        session.setCategory(
+            category = AVAudioSessionCategoryPlayback,
+            mode = AVAudioSessionModeVoicePrompt,
+            options = AVAudioSessionCategoryOptionDuckOthers or
+                AVAudioSessionCategoryOptionMixWithOthers or
+                AVAudioSessionCategoryOptionInterruptSpokenAudioAndMixWithOthers,
+            error = null,
+        )
+        session.setActive(active = true, error = null)
+    }
+
+    private fun deactivate() {
+        AVAudioSession.sharedInstance().setActive(
+            active = false,
+            withOptions = AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation,
+            error = null,
+        )
+    }
+
+    fun beginUtterance(utterance: AVSpeechUtterance, text: String) {
+        val token = ducking.begin()
+        pendingUtterances[utterance] = token
+        val gen = generation
+        // Fallback if the synthesizer never reports finish/cancel.
+        val delayNs = AnnouncementDucking.speechTimeoutMs(text) * 1_000_000L
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delayNs), dispatch_get_main_queue()) {
+            if (gen == generation) finishUtterance(utterance)
+        }
+    }
+
+    fun finishUtterance(utterance: AVSpeechUtterance) {
+        val token = pendingUtterances.remove(utterance) ?: return
+        ducking.end(token)
+    }
+
+    fun beginBeep() {
+        val token = ducking.begin()
+        val gen = generation
+        val delayNs = AnnouncementDucking.BEEP_HOLD_MS * 1_000_000L
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delayNs), dispatch_get_main_queue()) {
+            if (gen == generation) ducking.end(token)
+        }
+    }
+
+    fun endAll() {
+        generation++
+        pendingUtterances.clear()
+        ducking.endAll()
+    }
 }
 
+@OptIn(ExperimentalForeignApi::class)
 actual class VoiceCoach actual constructor() : VoiceOutput {
     private val synthesizer = AVSpeechSynthesizer()
+    private val session = IosDuckingSession()
+    private val delegate = SpeechDelegate(session)
 
     init {
-        configureWorkoutAudioSession()
+        // Use the app's audio session (with our ducking category) instead of the synthesizer's own.
+        synthesizer.usesApplicationAudioSession = true
+        synthesizer.delegate = delegate
     }
 
     actual override fun speak(text: String) {
-        configureWorkoutAudioSession()
+        if (text.isBlank()) return
         val utterance = AVSpeechUtterance.speechUtteranceWithString(text)
         utterance.voice = AVSpeechSynthesisVoice.voiceWithLanguage("en-US")
         utterance.rate = 0.48f
+        session.beginUtterance(utterance, text)
         synthesizer.speakUtterance(utterance)
     }
 
     actual override fun beep() {
+        session.beginBeep()
         AudioServicesPlaySystemSound(1057u)
     }
 
@@ -111,6 +187,20 @@ actual class VoiceCoach actual constructor() : VoiceOutput {
 
     actual override fun shutdown() {
         synthesizer.stopSpeakingAtBoundary(AVSpeechBoundary.AVSpeechBoundaryImmediate)
+        session.endAll()
+    }
+
+    private class SpeechDelegate(private val session: IosDuckingSession) :
+        NSObject(), AVSpeechSynthesizerDelegateProtocol {
+        @ObjCSignatureOverride
+        override fun speechSynthesizer(synthesizer: AVSpeechSynthesizer, didFinishSpeechUtterance: AVSpeechUtterance) {
+            session.finishUtterance(didFinishSpeechUtterance)
+        }
+
+        @ObjCSignatureOverride
+        override fun speechSynthesizer(synthesizer: AVSpeechSynthesizer, didCancelSpeechUtterance: AVSpeechUtterance) {
+            session.finishUtterance(didCancelSpeechUtterance)
+        }
     }
 }
 
