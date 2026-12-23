@@ -67,8 +67,8 @@ android {
         applicationId = "com.biobeat.run"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 21
-        versionName = "1.20.0"
+        versionCode = 22
+        versionName = "1.21.0"
     }
     packaging {
         resources {
