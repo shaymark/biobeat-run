@@ -209,7 +209,7 @@ actual class LocationTracker actual constructor() : LocationSource {
                         phase = phaseProvider(),
                         timestampMs = location.time.takeIf { it > 0 } ?: System.currentTimeMillis(),
                         accuracyMeters = if (location.hasAccuracy()) location.accuracy else 0f,
-                        speedMps = if (location.hasSpeed()) location.speed else null,
+                        speedMps = location.speed.takeIf { location.hasSpeed() && it > 0.05f },
                     ),
                 )
             }

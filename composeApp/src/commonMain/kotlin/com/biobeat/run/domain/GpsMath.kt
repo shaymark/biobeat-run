@@ -22,8 +22,15 @@ object GpsMath {
     const val STATIONARY_SPEED_KMH = 1.2
     const val STALE_MOVEMENT_MS = 6_000L
     const val CONFIRMED_MOVEMENT_MPS = 0.55f
+    const val CLEAR_DOPPLER_MPS = 0.85f
+    const val MIN_HEADING_STRAIGHTNESS = 0.50
     const val BACKGROUND_GAP_MS = 15_000L
     const val JUMP_REANCHOR_STREAK = 3
+
+    fun usableDopplerMps(speedMps: Float?): Float? {
+        val speed = speedMps ?: return null
+        return speed.takeIf { it > 0.05f }
+    }
 
     fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
         val dLat = (lat2 - lat1).toRadians()
@@ -133,6 +140,7 @@ class LiveDistanceTracker(
         private set
 
     private var lastMovementAtMs: Long = 0L
+    private var lastAcceptedReceivedAtMs: Long = 0L
     private var distanceAnchor: RoutePoint? = null
     private var rejectedJumpStreak: Int = 0
     private var lastRejectedJump: RoutePoint? = null
@@ -152,22 +160,27 @@ class LiveDistanceTracker(
             val dt = point.timestampMs - last.timestampMs
             val hop = GpsMath.haversineMeters(last.lat, last.lon, point.lat, point.lon)
             if (GpsMath.isImpossibleJump(hop, dt)) {
-                return recoverFromRejectedJump(point)
+                return recoverFromRejectedJump(point, receivedAtMs)
             }
         }
         rejectedJumpStreak = 0
         lastRejectedJump = null
-        acceptPoint(point)
+        acceptPoint(point, receivedAtMs = receivedAtMs)
         return true
     }
 
     fun tick(nowMs: Long) {
-        trimWindow(nowMs)
+        val lastGpsMs = window.lastOrNull()?.timestampMs
+        if (lastGpsMs != null) {
+            // Keep the live window on the GPS timeline so delayed fused timestamps are
+            // not discarded just because the wall clock has moved on.
+            trimWindow(lastGpsMs)
+        }
         if (lastMovementAtMs == 0L || nowMs - lastMovementAtMs > GpsMath.STALE_MOVEMENT_MS) {
             currentSpeedKmh = 0.0
             return
         }
-        recomputeSpeed(nowMs)
+        recomputeSpeed(lastGpsMs ?: nowMs, lastAcceptedReceivedAtMs.takeIf { it > 0L } ?: nowMs)
     }
 
     fun addPhaseSeconds(phase: IntervalPhase, seconds: Int) {
@@ -202,6 +215,7 @@ class LiveDistanceTracker(
         walkDurationSec = savedWalkDurationSec.coerceAtLeast(0)
         currentSpeedKmh = 0.0
         lastMovementAtMs = savedRoute.lastOrNull()?.timestampMs ?: 0L
+        lastAcceptedReceivedAtMs = lastMovementAtMs
         distanceAnchor = savedRoute.lastOrNull()
         rejectedJumpStreak = 0
         lastRejectedJump = null
@@ -210,7 +224,7 @@ class LiveDistanceTracker(
     fun runStats(): SpeedStats = SpeedStats(runDistanceMeters, runDurationSec)
     fun walkStats(): SpeedStats = SpeedStats(walkDistanceMeters, walkDurationSec)
 
-    private fun recoverFromRejectedJump(point: RoutePoint): Boolean {
+    private fun recoverFromRejectedJump(point: RoutePoint, receivedAtMs: Long): Boolean {
         val previousRejected = lastRejectedJump
         val consistentCluster = if (previousRejected != null) {
             val clusterDt = point.timestampMs - previousRejected.timestampMs
@@ -233,7 +247,7 @@ class LiveDistanceTracker(
         // location (typical GPS re-lock after a background gap), re-anchor without adding
         // the impossible hop so later real movement is not measured from a stale origin.
         if (rejectedJumpStreak >= GpsMath.JUMP_REANCHOR_STREAK) {
-            acceptPoint(point, contributeDistance = false)
+            acceptPoint(point, receivedAtMs = receivedAtMs, contributeDistance = false)
             rejectedJumpStreak = 0
             lastRejectedJump = null
             return true
@@ -241,11 +255,16 @@ class LiveDistanceTracker(
         return false
     }
 
-    private fun acceptPoint(point: RoutePoint, contributeDistance: Boolean = true) {
+    private fun acceptPoint(
+        point: RoutePoint,
+        receivedAtMs: Long,
+        contributeDistance: Boolean = true,
+    ) {
         points += point
         window.addLast(point)
+        lastAcceptedReceivedAtMs = receivedAtMs
         trimWindow(point.timestampMs)
-        recomputeSpeed(point.timestampMs)
+        recomputeSpeed(point.timestampMs, receivedAtMs)
         if (contributeDistance) {
             accumulateFromAnchor(point)
         } else {
@@ -266,7 +285,7 @@ class LiveDistanceTracker(
 
         val accuracy = point.accuracyMeters ?: anchor.accuracyMeters
         val threshold = GpsMath.distanceAnchorThresholdMeters(accuracy)
-        val doppler = point.speedMps
+        val doppler = GpsMath.usableDopplerMps(point.speedMps)
         val confirmedMovement = doppler != null && doppler >= GpsMath.CONFIRMED_MOVEMENT_MPS
         val displaced = meters >= threshold
         if (!confirmedMovement && !displaced) return
@@ -290,7 +309,7 @@ class LiveDistanceTracker(
         }
     }
 
-    private fun recomputeSpeed(nowMs: Long): Boolean {
+    private fun recomputeSpeed(nowMs: Long, receivedAtMs: Long = nowMs): Boolean {
         if (window.size < 2) {
             currentSpeedKmh = 0.0
             return false
@@ -309,22 +328,39 @@ class LiveDistanceTracker(
         val accuracyGate = accuracy?.let { 0.5 * it } ?: 0.0
         val rollingKmh = GpsMath.speedKmh(path, durationMs)
         val netKmh = GpsMath.speedKmh(net, durationMs)
-        val dopplerKmh = last.speedMps?.takeIf { it >= 0f }?.times(3.6)?.toDouble()
+        val dopplerMps = GpsMath.usableDopplerMps(last.speedMps)
+        val dopplerKmh = dopplerMps?.times(3.6)?.toDouble()
         val blended = when {
             dopplerKmh != null && dopplerKmh >= GpsMath.STATIONARY_SPEED_KMH ->
                 0.55 * rollingKmh + 0.45 * dopplerKmh
+            netKmh >= GpsMath.STATIONARY_SPEED_KMH ->
+                0.65 * netKmh + 0.35 * rollingKmh
             else -> rollingKmh
         }
-        val stationary = net < GpsMath.STATIONARY_DISPLACEMENT_M ||
-            (accuracy != null && net < accuracyGate) ||
-            blended < GpsMath.STATIONARY_SPEED_KMH ||
-            netKmh < GpsMath.STATIONARY_SPEED_KMH
-        if (stationary) {
+        val straightness = if (path > 0.5) (net / path).coerceIn(0.0, 1.0) else 0.0
+        val dopplerMoving = dopplerMps != null && dopplerMps >= GpsMath.CONFIRMED_MOVEMENT_MPS
+        val dopplerClearlyMoving = dopplerMps != null && dopplerMps >= GpsMath.CLEAR_DOPPLER_MPS
+        val headingConsistent = window.size >= 3 &&
+            durationMs >= 3_000L &&
+            straightness >= GpsMath.MIN_HEADING_STRAIGHTNESS
+        val displaced = net >= GpsMath.STATIONARY_DISPLACEMENT_M
+        val beyondAccuracy = accuracy == null || net >= accuracyGate
+        val movingByDoppler = dopplerClearlyMoving ||
+            (dopplerMoving && (displaced || headingConsistent || net >= 3.0))
+        val movingByPosition = displaced &&
+            netKmh >= GpsMath.STATIONARY_SPEED_KMH &&
+            (beyondAccuracy || headingConsistent)
+        val moving = blended >= GpsMath.STATIONARY_SPEED_KMH && (movingByDoppler || movingByPosition)
+        if (!moving) {
             currentSpeedKmh = 0.0
             return false
         }
-        currentSpeedKmh = blended.coerceAtLeast(0.0)
-        lastMovementAtMs = max(nowMs, last.timestampMs)
+        val reported = when {
+            dopplerClearlyMoving && netKmh < GpsMath.STATIONARY_SPEED_KMH -> dopplerKmh ?: blended
+            else -> blended
+        }
+        currentSpeedKmh = reported.coerceAtLeast(0.0)
+        lastMovementAtMs = max(receivedAtMs, max(nowMs, last.timestampMs))
         return true
     }
 }

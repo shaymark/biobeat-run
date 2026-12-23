@@ -357,7 +357,7 @@ class WorkoutRuntime(
 
     private fun onLocation(point: RoutePoint) {
         tracker.addPoint(point, receivedAtMs = clock.nowMs())
-        tracker.tick(point.timestampMs)
+        tracker.tick(clock.nowMs())
         publish(null)
         saveCheckpoint(force = false)
         updateKeepAlive()

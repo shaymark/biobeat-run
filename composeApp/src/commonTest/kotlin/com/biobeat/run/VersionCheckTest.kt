@@ -31,7 +31,7 @@ class VersionCheckTest {
         assertEquals("1.19", normalizeVersion("1.19.0"))
         assertEquals("1.19", normalizeVersion(" V1.19.0 "))
         assertEquals("1.20", normalizeVersion("v1.20"))
-        assertEquals("1.20", normalizeVersion(APP_VERSION_NAME))
+        assertEquals("1.21", normalizeVersion(APP_VERSION_NAME))
         assertEquals("2", normalizeVersion("v2.0.0"))
         assertEquals("1.18.1", normalizeVersion("1.18.1"))
         assertEquals("", normalizeVersion(""))
@@ -59,8 +59,8 @@ class VersionCheckTest {
 
     @Test
     fun versionLabelMatchesThisBuild() {
-        assertEquals("1.20.0", APP_VERSION_NAME)
-        assertEquals("v1.20", APP_VERSION_LABEL)
+        assertEquals("1.21.0", APP_VERSION_NAME)
+        assertEquals("v1.21", APP_VERSION_LABEL)
     }
 
     private fun repo(files: MutableMap<String, String>, api: BiobeatApi) = AppRepository(
