@@ -94,7 +94,7 @@ class GpsAndGamificationTest {
     }
 
     @Test
-    fun runningThenStoppingReturnsToZeroWithinSixSeconds() {
+    fun runningThenStoppingReturnsToZeroWithinTwelveSeconds() {
         val tracker = LiveDistanceTracker()
         var lat = 32.0853
         var t = 0L
@@ -137,7 +137,9 @@ class GpsAndGamificationTest {
             t += 1000
         }
         assertTrue(paused.currentSpeedKmh > 5.0)
-        paused.tick(t + 7_000L)
+        paused.tick(t + 8_000L)
+        assertTrue(paused.currentSpeedKmh > 5.0, "sparse gap should keep live speed, got ${paused.currentSpeedKmh}")
+        paused.tick(t + 13_000L)
         assertEquals(0.0, paused.currentSpeedKmh, 0.001)
     }
 

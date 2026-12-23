@@ -17,10 +17,12 @@ object GpsMath {
     const val TINY_ELAPSED_MS = 400L
     const val TINY_ELAPSED_JUMP_M = 12.0
     const val WINDOW_MS = 6_000L
-    const val WINDOW_KEEP_MS = 8_000L
+    const val WINDOW_KEEP_MS = 20_000L
+    const val SPARSE_PAIR_KEEP_MS = 20_000L
+    const val SPARSE_PAIR_MIN_MS = 6_000L
     const val STATIONARY_DISPLACEMENT_M = 6.0
     const val STATIONARY_SPEED_KMH = 1.2
-    const val STALE_MOVEMENT_MS = 6_000L
+    const val STALE_MOVEMENT_MS = 12_000L
     const val CONFIRMED_MOVEMENT_MPS = 0.55f
     const val CLEAR_DOPPLER_MPS = 0.85f
     const val MIN_HEADING_STRAIGHTNESS = 0.50
@@ -138,6 +140,20 @@ class LiveDistanceTracker(
         private set
     var currentSpeedKmh: Double = 0.0
         private set
+    var acceptedCount: Int = 0
+        private set
+    var rejectedCount: Int = 0
+        private set
+    var lastAccuracyMeters: Float? = null
+        private set
+    var lastRawSpeedMps: Float? = null
+        private set
+    var lastFixDtMs: Long? = null
+        private set
+    var lastRejectReason: String = "none"
+        private set
+    var lastProvider: String? = null
+        private set
 
     private var lastMovementAtMs: Long = 0L
     private var lastAcceptedReceivedAtMs: Long = 0L
@@ -148,14 +164,35 @@ class LiveDistanceTracker(
     val route: List<RoutePoint> get() = points.toList()
     internal val distanceAnchorPoint: RoutePoint? get() = distanceAnchor
 
+    fun gpsDebugLine(providerFallback: String? = null, activePhase: IntervalPhase? = null): String {
+        val provider = shortProvider(lastProvider ?: providerFallback)
+        val acc = lastAccuracyMeters?.let { "${it.toInt()}m" } ?: "-"
+        val dt = lastFixDtMs?.let { "${oneDecimal(it / 1000.0)}s" } ?: "-"
+        val spd = lastRawSpeedMps?.let { oneDecimal(it.toDouble()) } ?: "-"
+        val lastPhase = phaseCode(points.lastOrNull()?.phase)
+        val runM = runDistanceMeters.toInt()
+        val walkM = walkDistanceMeters.toInt()
+        return "GPS[$provider] ok:$acceptedCount rej:$rejectedCount acc:$acc dt:$dt spd:$spd last:$lastRejectReason ph:${phaseCode(activePhase)} lph:$lastPhase r:${runM}m w:${walkM}m"
+    }
+
     fun addPoint(point: RoutePoint, receivedAtMs: Long = point.timestampMs): Boolean {
+        lastAccuracyMeters = point.accuracyMeters
+        lastRawSpeedMps = point.speedMps
+        point.provider?.takeIf { it.isNotBlank() }?.let { lastProvider = it }
+        val last = points.lastOrNull()
+        if (last != null) {
+            lastFixDtMs = (point.timestampMs - last.timestampMs).takeIf { it >= 0L }
+        }
         if (!GpsMath.isUsableAccuracy(point.accuracyMeters)) {
+            rejectedCount += 1
+            lastRejectReason = "acc"
             return false
         }
         if (GpsMath.isStaleFix(point.timestampMs, receivedAtMs, workoutStartedAtMs)) {
+            rejectedCount += 1
+            lastRejectReason = "stale"
             return false
         }
-        val last = points.lastOrNull()
         if (last != null) {
             val dt = point.timestampMs - last.timestampMs
             val hop = GpsMath.haversineMeters(last.lat, last.lon, point.lat, point.lon)
@@ -166,6 +203,8 @@ class LiveDistanceTracker(
         rejectedJumpStreak = 0
         lastRejectedJump = null
         acceptPoint(point, receivedAtMs = receivedAtMs)
+        acceptedCount += 1
+        lastRejectReason = "ok"
         return true
     }
 
@@ -219,6 +258,11 @@ class LiveDistanceTracker(
         distanceAnchor = savedRoute.lastOrNull()
         rejectedJumpStreak = 0
         lastRejectedJump = null
+        lastProvider = savedRoute.lastOrNull()?.provider ?: lastProvider
+        lastAccuracyMeters = savedRoute.lastOrNull()?.accuracyMeters
+        lastRawSpeedMps = savedRoute.lastOrNull()?.speedMps
+        acceptedCount = savedRoute.size
+        lastRejectReason = if (savedRoute.isEmpty()) "none" else "ok"
     }
 
     fun runStats(): SpeedStats = SpeedStats(runDistanceMeters, runDurationSec)
@@ -250,8 +294,12 @@ class LiveDistanceTracker(
             acceptPoint(point, receivedAtMs = receivedAtMs, contributeDistance = false)
             rejectedJumpStreak = 0
             lastRejectedJump = null
+            acceptedCount += 1
+            lastRejectReason = "reanchor"
             return true
         }
+        rejectedCount += 1
+        lastRejectReason = "jump"
         return false
     }
 
@@ -299,7 +347,12 @@ class LiveDistanceTracker(
     }
 
     private fun trimWindow(nowMs: Long) {
-        while (window.size > 1 && nowMs - window.first().timestampMs > GpsMath.WINDOW_KEEP_MS) {
+        // Keep at least the last two accepted points while they still span a sparse
+        // fused/GPS gap (up to 20 s) so live speed is not computed from a single fix.
+        while (window.size > 2 && nowMs - window.first().timestampMs > GpsMath.WINDOW_KEEP_MS) {
+            window.removeFirst()
+        }
+        while (window.size == 2 && nowMs - window.first().timestampMs > GpsMath.SPARSE_PAIR_KEEP_MS) {
             window.removeFirst()
         }
         while (window.size > 2 && nowMs - window.first().timestampMs > GpsMath.WINDOW_MS &&
@@ -350,7 +403,17 @@ class LiveDistanceTracker(
         val movingByPosition = displaced &&
             netKmh >= GpsMath.STATIONARY_SPEED_KMH &&
             (beyondAccuracy || headingConsistent)
-        val moving = blended >= GpsMath.STATIONARY_SPEED_KMH && (movingByDoppler || movingByPosition)
+        val sparsePair = window.size == 2 &&
+            durationMs >= GpsMath.SPARSE_PAIR_MIN_MS &&
+            durationMs <= GpsMath.SPARSE_PAIR_KEEP_MS
+        val sparseAccuracyFloor = accuracy?.let { max(GpsMath.STATIONARY_DISPLACEMENT_M, it * 0.25) }
+            ?: GpsMath.STATIONARY_DISPLACEMENT_M
+        val movingBySparsePair = sparsePair &&
+            displaced &&
+            net >= sparseAccuracyFloor &&
+            netKmh >= GpsMath.STATIONARY_SPEED_KMH
+        val moving = blended >= GpsMath.STATIONARY_SPEED_KMH &&
+            (movingByDoppler || movingByPosition || movingBySparsePair)
         if (!moving) {
             currentSpeedKmh = 0.0
             return false
@@ -362,5 +425,32 @@ class LiveDistanceTracker(
         currentSpeedKmh = reported.coerceAtLeast(0.0)
         lastMovementAtMs = max(receivedAtMs, max(nowMs, last.timestampMs))
         return true
+    }
+
+    private fun phaseCode(phase: IntervalPhase?): String = when (phase) {
+        IntervalPhase.RUN -> "R"
+        IntervalPhase.WALK -> "W"
+        IntervalPhase.WARMUP -> "WU"
+        IntervalPhase.COOLDOWN -> "CD"
+        IntervalPhase.FREE_RUN -> "FR"
+        null -> "-"
+    }
+
+    private fun shortProvider(raw: String?): String {
+        val value = raw?.trim()?.lowercase().orEmpty()
+        return when {
+            value.isEmpty() -> "unk"
+            value.contains("gps") -> "gps"
+            value.contains("fused") -> "fused"
+            value.contains("network") || value == "net" -> "net"
+            else -> value.filter { it.isLetterOrDigit() }.take(8).ifBlank { "unk" }
+        }
+    }
+
+    private fun oneDecimal(value: Double): String {
+        val scaled = kotlin.math.round(value * 10.0).toLong()
+        val sign = if (scaled < 0L) "-" else ""
+        val abs = kotlin.math.abs(scaled)
+        return "$sign${abs / 10}.${abs % 10}"
     }
 }

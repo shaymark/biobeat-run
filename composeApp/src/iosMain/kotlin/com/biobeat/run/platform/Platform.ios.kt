@@ -234,6 +234,7 @@ private class IosLocationDelegate(
                 timestampMs = timestampMs,
                 accuracyMeters = location.horizontalAccuracy.toFloat(),
                 speedMps = location.speed.takeIf { it >= 0.0 }?.toFloat(),
+                provider = "gps",
             ),
         )
     }
@@ -242,6 +243,8 @@ private class IosLocationDelegate(
 actual class LocationTracker actual constructor() : LocationSource {
     private val manager = CLLocationManager()
     private var delegate: IosLocationDelegate? = null
+
+    actual override fun providerName(): String? = "gps"
 
     actual override fun start(phaseProvider: () -> IntervalPhase, listener: LocationListener) {
         val iosDelegate = IosLocationDelegate(phaseProvider, listener)

@@ -46,6 +46,7 @@ data class LiveWorkoutState(
     val encouragement: String?,
     val finished: Boolean,
     val startedAtMs: Long,
+    val gpsDebugLine: String? = null,
 )
 
 fun liveKeepAliveStatus(
@@ -447,6 +448,7 @@ class WorkoutRuntime(
             encouragement = encouragement ?: _state.value?.encouragement,
             finished = snap.completed,
             startedAtMs = startedAt,
+            gpsDebugLine = if (outdoor) tracker.gpsDebugLine(location.providerName(), snap.phase) else null,
         )
     }
 

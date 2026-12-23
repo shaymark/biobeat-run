@@ -196,12 +196,17 @@ actual class VoiceCoach actual constructor() : VoiceOutput, TextToSpeech.OnInitL
 actual class LocationTracker actual constructor() : LocationSource {
     private val manager = BiobeatApp.instance.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     private var listener: LocationListener? = null
+    private var activeProvider: String? = null
+
+    actual override fun providerName(): String? = activeProvider
 
     @SuppressLint("MissingPermission")
     actual override fun start(phaseProvider: () -> IntervalPhase, listener: com.biobeat.run.platform.LocationListener) {
         stop()
         val androidListener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
+                val provider = location.provider?.takeIf { it.isNotBlank() } ?: activeProvider
+                if (!provider.isNullOrBlank()) activeProvider = provider
                 listener.onPoint(
                     RoutePoint(
                         lat = location.latitude,
@@ -210,6 +215,7 @@ actual class LocationTracker actual constructor() : LocationSource {
                         timestampMs = location.time.takeIf { it > 0 } ?: System.currentTimeMillis(),
                         accuracyMeters = if (location.hasAccuracy()) location.accuracy else 0f,
                         speedMps = location.speed.takeIf { location.hasSpeed() && it > 0.05f },
+                        provider = provider,
                     ),
                 )
             }
@@ -221,11 +227,13 @@ actual class LocationTracker actual constructor() : LocationSource {
         }
         this.listener = androidListener
         val looper = Looper.getMainLooper()
+        val minTimeMs = 1000L
+        val minDistanceM = 0f
         val providers = buildList {
+            add(LocationManager.GPS_PROVIDER)
             if (Build.VERSION.SDK_INT >= 31) {
                 add(LocationManager.FUSED_PROVIDER)
             }
-            add(LocationManager.GPS_PROVIDER)
             add(LocationManager.NETWORK_PROVIDER)
         }
         var registered = false
@@ -235,11 +243,12 @@ actual class LocationTracker actual constructor() : LocationSource {
             val enabled = runCatching { manager.isProviderEnabled(provider) }.getOrDefault(false)
             if (!enabled && provider != LocationManager.FUSED_PROVIDER) continue
             val started = runCatching {
-                manager.requestLocationUpdates(provider, 1000L, 0f, androidListener, looper)
+                manager.requestLocationUpdates(provider, minTimeMs, minDistanceM, androidListener, looper)
                 true
             }.getOrDefault(false)
             if (started) {
                 registered = true
+                activeProvider = provider
                 break
             }
         }
@@ -247,11 +256,12 @@ actual class LocationTracker actual constructor() : LocationSource {
             runCatching {
                 manager.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER,
-                    1000L,
-                    0f,
+                    minTimeMs,
+                    minDistanceM,
                     androidListener,
                     looper,
                 )
+                activeProvider = LocationManager.GPS_PROVIDER
             }
         }
     }
@@ -259,6 +269,7 @@ actual class LocationTracker actual constructor() : LocationSource {
     actual override fun stop() {
         listener?.let { manager.removeUpdates(it) }
         listener = null
+        activeProvider = null
     }
 }
 
