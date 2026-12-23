@@ -103,6 +103,7 @@ data class RoutePoint(
     val timestampMs: Long,
     val accuracyMeters: Float? = null,
     val speedMps: Float? = null,
+    val provider: String? = null,
 )
 
 @Serializable

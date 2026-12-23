@@ -34,11 +34,13 @@ interface LocationListener {
 interface LocationSource {
     fun start(phaseProvider: () -> IntervalPhase, listener: LocationListener)
     fun stop()
+    fun providerName(): String? = null
 }
 
 expect class LocationTracker() : LocationSource {
     override fun start(phaseProvider: () -> IntervalPhase, listener: LocationListener)
     override fun stop()
+    override fun providerName(): String?
 }
 
 interface WorkoutKeepAlive {

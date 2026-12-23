@@ -751,6 +751,10 @@ private fun LiveWorkoutScreen(
                     avgSpeed = metricKmh(overallAverageKmh(state.totalDistanceMeters, elapsedSec)),
                     avgPace = formatFreeRunPace(state.totalDistanceMeters, elapsedSec),
                 )
+                val gpsDebugLine = state.gpsDebugLine
+                if (state.outdoor && !gpsDebugLine.isNullOrBlank()) {
+                    GpsDebugLine(gpsDebugLine)
+                }
                 state.encouragement?.let {
                     Text(it, color = biobeatColors().onBackground, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
                 }

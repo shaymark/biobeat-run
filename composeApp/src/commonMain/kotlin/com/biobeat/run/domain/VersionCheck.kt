@@ -4,7 +4,7 @@ private val versionPattern = Regex("^\\d+(\\.\\d+)*$")
 
 
 /** The app version of this build. Keep in sync with versionName / CFBundleShortVersionString. */
-const val APP_VERSION_NAME = "1.21.0"
+const val APP_VERSION_NAME = "1.22.0"
 
 /** Short label shown in the profile screen, e.g. "v1.18". */
 val APP_VERSION_LABEL: String = "v" + normalizeVersion(APP_VERSION_NAME).split(".").let { parts ->
