@@ -30,7 +30,13 @@ interface RadioEngine {
     fun release()
 }
 
-expect class PlatformRadioEngine() : RadioEngine
+expect class PlatformRadioEngine() : RadioEngine {
+    override fun play(url: String, volume: Float)
+    override fun stop()
+    override fun setVolume(volume: Float)
+    override fun setListener(listener: RadioPlaybackListener?)
+    override fun release()
+}
 
 /**
  * Coordinates built-in radio ducking with platform [VoiceCoach] / [AnnouncementDucking]

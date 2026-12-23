@@ -1,6 +1,7 @@
 package com.biobeat.run
 
 import com.biobeat.run.domain.IntervalPhase
+import com.biobeat.run.domain.RoutePoint
 import com.biobeat.run.domain.WorkoutDefinition
 import com.biobeat.run.platform.LocationListener
 import com.biobeat.run.platform.LocationSource
@@ -147,6 +148,66 @@ class WorkoutCheckpointRestoreTest {
         assertTrue(state.snapshot.paused)
         assertEquals(60, state.snapshot.totalElapsedSec)
         runtime2.discard()
+    }
+
+    @Test
+    fun restoreIfNeededKeepsSavedDistanceAndRouteAnchor() {
+        val store = InMemoryCheckpointStore()
+        val clock = TestClock(8_000_000L)
+        val def = WorkoutDefinition(
+            id = "gps-restore",
+            titleHe = "שחזור מרחק",
+            runMin = 10,
+            walkMin = 10,
+            repeats = 1,
+            warmupMin = 0,
+            cooldownMin = 0,
+        )
+        val route = listOf(
+            RoutePoint(32.0853, 34.7818, IntervalPhase.RUN, 8_000_000L, accuracyMeters = 8f, speedMps = 3.0f),
+            RoutePoint(32.0856, 34.7818, IntervalPhase.RUN, 8_001_000L, accuracyMeters = 8f, speedMps = 3.0f),
+            RoutePoint(32.0859, 34.7818, IntervalPhase.RUN, 8_002_000L, accuracyMeters = 9f, speedMps = 3.1f),
+        )
+        store.save(
+            ActiveWorkoutCheckpoint(
+                definition = def,
+                intervals = def.buildIntervals(false),
+                currentIndex = 0,
+                remainingSec = 590,
+                elapsedInIntervalSec = 10,
+                totalElapsedSec = 10,
+                paused = true,
+                completed = false,
+                skippedWarmup = false,
+                outdoor = true,
+                startedAtMs = 8_000_000L,
+                lastTickAtMs = 8_010_000L,
+                totalDistanceMeters = 66.7,
+                runDistanceMeters = 66.7,
+                walkDistanceMeters = 0.0,
+                runDurationSec = 10,
+                walkDurationSec = 0,
+                route = route,
+                halfwaySpoken = false,
+                lastSpokenPace = false,
+                savedAtMs = 8_010_000L,
+            ),
+        )
+        val runtime = WorkoutRuntime(
+            scope = scope,
+            voice = NoOpVoice(),
+            location = NoOpLocation(),
+            clock = clock,
+            keepAlive = RecordingKeepAlive(),
+            checkpointStore = store,
+        )
+        assertTrue(runtime.restoreIfNeeded())
+        val state = assertNotNull(runtime.state.value)
+        assertEquals(66.7, state.totalDistanceMeters, 0.01)
+        assertEquals(66.7, state.runDistanceMeters, 0.01)
+        assertEquals(0.0, state.walkDistanceMeters, 0.01)
+        assertEquals(route, runtime.currentRoute())
+        runtime.discard()
     }
 }
 

@@ -17,8 +17,14 @@ class GpsFilterTest {
         val tracker = LiveDistanceTracker(workoutStartedAtMs = startMs)
         assertFalse(
             tracker.addPoint(
-                point(lat = 32.0853, lon = 34.7818, timestampMs = startMs, accuracyMeters = 40f),
+                point(lat = 32.0853, lon = 34.7818, timestampMs = startMs, accuracyMeters = 40.1f),
                 receivedAtMs = startMs,
+            ),
+        )
+        assertFalse(
+            tracker.addPoint(
+                point(lat = 32.0853, lon = 34.7818, timestampMs = startMs + 500, accuracyMeters = 51f),
+                receivedAtMs = startMs + 500,
             ),
         )
         assertFalse(
@@ -55,7 +61,7 @@ class GpsFilterTest {
         assertFalse(
             tracker.addPoint(
                 point(lat = 32.0700, lon = 34.7700, timestampMs = startMs + 500, accuracyMeters = 8f),
-                receivedAtMs = startMs + 12_000,
+                receivedAtMs = startMs + 35_000,
             ),
         )
         assertTrue(tracker.route.isEmpty())
@@ -132,7 +138,35 @@ class GpsFilterTest {
         assertEquals(16, tracker.route.size)
         assertTrue(tracker.totalDistanceMeters > 20.0, "distance ${tracker.totalDistanceMeters}")
         assertTrue(GpsMath.isUsableAccuracy(12f))
-        assertFalse(GpsMath.isUsableAccuracy(25.1f))
+        assertTrue(GpsMath.isUsableAccuracy(35f))
+        assertTrue(GpsMath.isUsableAccuracy(40f))
+        assertFalse(GpsMath.isUsableAccuracy(40.1f))
+        assertFalse(GpsMath.isUsableAccuracy(51f))
+    }
+
+    @Test
+    fun acceptsDelayedBackgroundFixesAfterWorkoutStart() {
+        val tracker = LiveDistanceTracker(workoutStartedAtMs = startMs)
+        assertTrue(
+            tracker.addPoint(
+                point(lat = 32.0853, lon = 34.7818, timestampMs = startMs + 1_000, accuracyMeters = 18f, speedMps = 2.8f),
+                receivedAtMs = startMs + 21_000,
+            ),
+        )
+        assertTrue(
+            tracker.addPoint(
+                point(lat = 32.085329, lon = 34.7818, timestampMs = startMs + 2_000, accuracyMeters = 22f, speedMps = 2.9f),
+                receivedAtMs = startMs + 27_000,
+            ),
+        )
+        assertEquals(2, tracker.route.size)
+        assertFalse(
+            tracker.addPoint(
+                point(lat = 32.0700, lon = 34.7700, timestampMs = startMs - 5_000, accuracyMeters = 10f),
+                receivedAtMs = startMs + 1_000,
+            ),
+        )
+        assertEquals(2, tracker.route.size)
     }
 
     private fun point(

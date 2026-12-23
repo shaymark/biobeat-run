@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -444,17 +445,56 @@ fun phaseColor(phase: IntervalPhase): Color {
     }
 }
 
+internal enum class IntervalSegmentVisual {
+    Completed,
+    Active,
+    Upcoming,
+}
+
+internal fun intervalSegmentVisual(index: Int, current: Int): IntervalSegmentVisual = when {
+    index < current -> IntervalSegmentVisual.Completed
+    index == current -> IntervalSegmentVisual.Active
+    else -> IntervalSegmentVisual.Upcoming
+}
+
+private val IntervalActiveAmber = Color(0xFFF59E0B)
+private val IntervalCompletedCyanLight = Color(0xFF7EC8D8)
+private val IntervalCompletedCyanDark = Color(0xFF2F7F93)
+
 @Composable
 fun IntervalTimeline(intervals: List<IntervalSpec>, current: Int, progress: Float) {
+    val colors = biobeatColors()
+    val completedColor = if (colors.isDark) IntervalCompletedCyanDark else IntervalCompletedCyanLight
+    val clampedProgress = progress.coerceIn(0.04f, 1f)
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().height(10.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(Modifier.fillMaxWidth().height(12.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             intervals.forEachIndexed { index, spec ->
-                Box(
-                    Modifier.weight(spec.durationSec.coerceAtMost(600).toFloat().coerceAtLeast(1f))
-                        .height(10.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (index <= current) Cyan else BorderSubtle),
-                )
+                val segmentModifier = Modifier
+                    .weight(spec.durationSec.coerceAtMost(600).toFloat().coerceAtLeast(1f))
+                    .height(12.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                when (intervalSegmentVisual(index, current)) {
+                    IntervalSegmentVisual.Completed -> {
+                        Box(segmentModifier.background(completedColor))
+                    }
+                    IntervalSegmentVisual.Active -> {
+                        Box(
+                            segmentModifier
+                                .border(1.5.dp, IntervalActiveAmber, RoundedCornerShape(6.dp))
+                                .background(BorderSubtle),
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth(clampedProgress)
+                                    .background(IntervalActiveAmber),
+                            )
+                        }
+                    }
+                    IntervalSegmentVisual.Upcoming -> {
+                        Box(segmentModifier.background(BorderSubtle))
+                    }
+                }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -467,9 +507,9 @@ fun IntervalTimeline(intervals: List<IntervalSpec>, current: Int, progress: Floa
         ) {
             Box(
                 Modifier
-                    .fillMaxWidth(progress.coerceIn(0.04f, 1f))
+                    .fillMaxWidth(clampedProgress)
                     .height(8.dp)
-                    .background(Cyan),
+                    .background(IntervalActiveAmber),
             )
         }
     }
@@ -664,11 +704,15 @@ private fun DrawScope.drawRouteMap(
     for (i in 1 until route.size) {
         val a = projection.project(route[i - 1].lat, route[i - 1].lon, size.width, size.height)
         val b = projection.project(route[i].lat, route[i].lon, size.width, size.height)
+        drawLine(halo, a, b, strokeWidth = haloWidth, cap = StrokeCap.Round)
+    }
+    for (i in 1 until route.size) {
+        val a = projection.project(route[i - 1].lat, route[i - 1].lon, size.width, size.height)
+        val b = projection.project(route[i].lat, route[i].lon, size.width, size.height)
         val color = when (route[i].phase) {
             IntervalPhase.RUN, IntervalPhase.FREE_RUN -> colors.walk
             else -> colors.run
         }
-        drawLine(halo, a, b, strokeWidth = haloWidth, cap = StrokeCap.Round)
         drawLine(color, a, b, strokeWidth = lineWidth, cap = StrokeCap.Round)
     }
     val start = projection.project(route.first().lat, route.first().lon, size.width, size.height)
@@ -772,9 +816,23 @@ fun SectionTitle(text: String) {
 @Composable
 fun KeyValueRow(label: String, value: String) {
     val colors = biobeatColors()
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, color = TextMuted)
-        Text(value, color = colors.onBackground, fontWeight = FontWeight.Bold)
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            color = TextMuted,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            value,
+            color = colors.onBackground,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
