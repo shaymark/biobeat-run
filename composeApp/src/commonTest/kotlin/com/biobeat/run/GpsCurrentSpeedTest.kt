@@ -314,11 +314,15 @@ class GpsCurrentSpeedTest {
         assertEquals(1, tracker.acceptedCount)
         assertEquals(2_000L, tracker.lastFixDtMs)
 
-        val line = tracker.gpsDebugLine("gps")
+        val line = tracker.gpsDebugLine("gps", IntervalPhase.RUN)
         assertTrue(line.startsWith("GPS[gps]"), line)
         assertTrue(line.contains("ok:1"), line)
         assertTrue(line.contains("rej:3"), line)
         assertTrue(line.contains("last:jump"), line)
+        assertTrue(line.contains("ph:R"), line)
+        assertTrue(line.contains("lph:R"), line)
+        assertTrue(line.contains("r:"), line)
+        assertTrue(line.contains("w:"), line)
     }
 
     @Test

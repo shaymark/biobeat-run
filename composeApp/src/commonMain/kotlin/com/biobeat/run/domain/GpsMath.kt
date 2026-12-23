@@ -164,12 +164,15 @@ class LiveDistanceTracker(
     val route: List<RoutePoint> get() = points.toList()
     internal val distanceAnchorPoint: RoutePoint? get() = distanceAnchor
 
-    fun gpsDebugLine(providerFallback: String? = null): String {
+    fun gpsDebugLine(providerFallback: String? = null, activePhase: IntervalPhase? = null): String {
         val provider = shortProvider(lastProvider ?: providerFallback)
         val acc = lastAccuracyMeters?.let { "${it.toInt()}m" } ?: "-"
         val dt = lastFixDtMs?.let { "${oneDecimal(it / 1000.0)}s" } ?: "-"
         val spd = lastRawSpeedMps?.let { oneDecimal(it.toDouble()) } ?: "-"
-        return "GPS[$provider] ok:$acceptedCount rej:$rejectedCount acc:$acc dt:$dt spd:$spd last:$lastRejectReason"
+        val lastPhase = phaseCode(points.lastOrNull()?.phase)
+        val runM = runDistanceMeters.toInt()
+        val walkM = walkDistanceMeters.toInt()
+        return "GPS[$provider] ok:$acceptedCount rej:$rejectedCount acc:$acc dt:$dt spd:$spd last:$lastRejectReason ph:${phaseCode(activePhase)} lph:$lastPhase r:${runM}m w:${walkM}m"
     }
 
     fun addPoint(point: RoutePoint, receivedAtMs: Long = point.timestampMs): Boolean {
@@ -422,6 +425,15 @@ class LiveDistanceTracker(
         currentSpeedKmh = reported.coerceAtLeast(0.0)
         lastMovementAtMs = max(receivedAtMs, max(nowMs, last.timestampMs))
         return true
+    }
+
+    private fun phaseCode(phase: IntervalPhase?): String = when (phase) {
+        IntervalPhase.RUN -> "R"
+        IntervalPhase.WALK -> "W"
+        IntervalPhase.WARMUP -> "WU"
+        IntervalPhase.COOLDOWN -> "CD"
+        IntervalPhase.FREE_RUN -> "FR"
+        null -> "-"
     }
 
     private fun shortProvider(raw: String?): String {

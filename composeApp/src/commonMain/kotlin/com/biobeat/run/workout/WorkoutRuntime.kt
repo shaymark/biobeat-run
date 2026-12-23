@@ -448,7 +448,7 @@ class WorkoutRuntime(
             encouragement = encouragement ?: _state.value?.encouragement,
             finished = snap.completed,
             startedAtMs = startedAt,
-            gpsDebugLine = if (outdoor) tracker.gpsDebugLine(location.providerName()) else null,
+            gpsDebugLine = if (outdoor) tracker.gpsDebugLine(location.providerName(), snap.phase) else null,
         )
     }
 

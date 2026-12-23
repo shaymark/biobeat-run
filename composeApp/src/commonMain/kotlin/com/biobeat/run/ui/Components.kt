@@ -571,7 +571,7 @@ fun GpsDebugLine(line: String) {
             color = TextMuted,
             fontSize = 10.sp,
             fontFamily = FontFamily.Monospace,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Start,
             modifier = Modifier
