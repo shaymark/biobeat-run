@@ -196,7 +196,7 @@ jobs:
 
           VERIFY_OUT="$(apksigner verify --verbose --print-certs "$SIGNED")"
           printf '%s\n' "$VERIFY_OUT"
-          DIGEST="$(printf '%s\n' "$VERIFY_OUT" | awk -F': ' 'BEGIN{IGNORECASE=1} /SHA-256 digest/{print $2; exit}')"
+          DIGEST="$(printf '%s\n' "$VERIFY_OUT" | awk -F': ' 'BEGIN{IGNORECASE=1} /certificate SHA-256 digest/{print $NF; exit}')"
           if [ -z "$DIGEST" ]; then
             echo "Could not read signing certificate SHA-256 digest"
             exit 1
