@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -372,30 +374,72 @@ private fun AvatarPicker(
     selected: String,
     onSelect: (String) -> Unit,
 ) {
-    val choices = remember(selected) { Avatars.pickerChoices(selected) }
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        choices.forEach { item ->
-            val isSelected = selected == item
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (isSelected) RunCyanSoft else CardIce)
-                    .border(
-                        width = if (isSelected) 2.dp else 1.dp,
-                        color = if (isSelected) Cyan else BorderSubtle,
-                        shape = RoundedCornerShape(12.dp),
-                    )
-                    .clickable { onSelect(item) },
-                contentAlignment = Alignment.Center,
+    val strings = appStrings()
+    // Collapsed by default so the avatar section stays compact; selection is kept by the parent.
+    var expanded by remember { mutableStateOf(false) }
+    val choices = remember(selected, expanded) {
+        if (expanded) Avatars.pickerChoices(selected) else Avatars.collapsedChoices(selected)
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (expanded) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(item, fontSize = 24.sp, textAlign = TextAlign.Center)
+                choices.forEach { item -> AvatarChoice(item, selected == item, onSelect) }
             }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                choices.forEach { item -> AvatarChoice(item, selected == item, onSelect) }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(CardIce)
+                .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                .clickable { expanded = !expanded }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                if (expanded) strings.collapseEmojis else strings.moreEmojis + " (" + Avatars.ALL.size + ")",
+                color = Cyan,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(if (expanded) "▴" else "▾", color = Cyan, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         }
     }
     Spacer(Modifier.height(4.dp))
+}
+
+@Composable
+private fun AvatarChoice(
+    item: String,
+    isSelected: Boolean,
+    onSelect: (String) -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (isSelected) RunCyanSoft else CardIce)
+            .border(
+                width = if (isSelected) 2.dp else 1.dp,
+                color = if (isSelected) Cyan else BorderSubtle,
+                shape = RoundedCornerShape(12.dp),
+            )
+            .clickable { onSelect(item) },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(item, fontSize = 24.sp, textAlign = TextAlign.Center)
+    }
 }
