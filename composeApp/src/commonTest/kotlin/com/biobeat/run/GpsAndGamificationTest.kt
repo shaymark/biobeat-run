@@ -145,7 +145,7 @@ class GpsAndGamificationTest {
     fun rejectsPoorAccuracyAndImpossibleJumps() {
         val tracker = LiveDistanceTracker()
         tracker.addPoint(RoutePoint(32.0853, 34.7818, IntervalPhase.RUN, 0, accuracyMeters = 6f))
-        assertTrue(!tracker.addPoint(RoutePoint(32.0853, 34.7818, IntervalPhase.RUN, 1000, accuracyMeters = 40f)))
+        assertTrue(!tracker.addPoint(RoutePoint(32.0853, 34.7818, IntervalPhase.RUN, 1000, accuracyMeters = 41f)))
         assertTrue(!tracker.addPoint(RoutePoint(32.0863, 34.7818, IntervalPhase.RUN, 2000, accuracyMeters = 6f)))
         assertEquals(1, tracker.route.size)
         assertEquals(0.0, tracker.totalDistanceMeters, 0.001)

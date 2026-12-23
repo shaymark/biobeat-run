@@ -4,15 +4,16 @@ import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 object GpsMath {
     private const val EARTH_RADIUS_M = 6_371_000.0
-    const val MAX_ACCURACY_METERS = 25f
+    const val MAX_ACCURACY_METERS = 40f
     const val MAX_PLAUSIBLE_MPS = 12.0
     const val MAX_PLAUSIBLE_KMH = MAX_PLAUSIBLE_MPS * 3.6
-    const val MAX_FIX_AGE_MS = 10_000L
+    const val MAX_FIX_AGE_MS = 30_000L
     const val TINY_ELAPSED_MS = 400L
     const val TINY_ELAPSED_JUMP_M = 12.0
     const val WINDOW_MS = 6_000L
@@ -20,6 +21,9 @@ object GpsMath {
     const val STATIONARY_DISPLACEMENT_M = 6.0
     const val STATIONARY_SPEED_KMH = 1.2
     const val STALE_MOVEMENT_MS = 6_000L
+    const val CONFIRMED_MOVEMENT_MPS = 0.55f
+    const val BACKGROUND_GAP_MS = 15_000L
+    const val JUMP_REANCHOR_STREAK = 3
 
     fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
         val dLat = (lat2 - lat1).toRadians()
@@ -57,23 +61,46 @@ object GpsMath {
         return dtMs <= TINY_ELAPSED_MS && meters > TINY_ELAPSED_JUMP_M
     }
 
+    /**
+     * Minimum displacement from the last counted point before a hop is treated as real
+     * movement rather than GPS jitter. Coarser outdoor fixes (25–40 m) use a stricter gate.
+     */
+    fun distanceAnchorThresholdMeters(accuracyMeters: Float?): Double {
+        val accuracy = (accuracyMeters ?: 10f).toDouble().coerceAtLeast(1.0)
+        return if (accuracy > 25.0) {
+            max(8.0, min(accuracy * 0.50, 16.0))
+        } else {
+            max(4.0, min(accuracy * 0.45, 10.0))
+        }
+    }
+
     fun accumulate(route: List<RoutePoint>): DistanceBreakdown {
         if (route.size < 2) return DistanceBreakdown()
         var run = 0.0
         var walk = 0.0
         var total = 0.0
+        var lastAccepted = route.first()
         for (i in 1 until route.size) {
-            val prev = route[i - 1]
             val next = route[i]
-            val meters = haversineMeters(prev.lat, prev.lon, next.lat, next.lon)
-            val dt = next.timestampMs - prev.timestampMs
+            val meters = haversineMeters(lastAccepted.lat, lastAccepted.lon, next.lat, next.lon)
+            val dt = next.timestampMs - lastAccepted.timestampMs
             if (dt <= 0L) continue
-            if (isImpossibleJump(meters, dt)) continue
+            if (isImpossibleJump(meters, dt)) {
+                // A short glitch hop is ignored and lastAccepted stays put so the next
+                // plausible point can still connect. A long background gap that is still
+                // an impossible jump is treated as a re-lock: re-anchor without adding
+                // the teleport, so later real hops are not measured from a stale origin.
+                if (dt >= BACKGROUND_GAP_MS) {
+                    lastAccepted = next
+                }
+                continue
+            }
             total += meters
             when (next.phase) {
                 IntervalPhase.RUN, IntervalPhase.FREE_RUN -> run += meters
                 IntervalPhase.WALK, IntervalPhase.WARMUP, IntervalPhase.COOLDOWN -> walk += meters
             }
+            lastAccepted = next
         }
         return DistanceBreakdown(totalMeters = total, runMeters = run, walkMeters = walk)
     }
@@ -106,8 +133,12 @@ class LiveDistanceTracker(
         private set
 
     private var lastMovementAtMs: Long = 0L
+    private var distanceAnchor: RoutePoint? = null
+    private var rejectedJumpStreak: Int = 0
+    private var lastRejectedJump: RoutePoint? = null
 
     val route: List<RoutePoint> get() = points.toList()
+    internal val distanceAnchorPoint: RoutePoint? get() = distanceAnchor
 
     fun addPoint(point: RoutePoint, receivedAtMs: Long = point.timestampMs): Boolean {
         if (!GpsMath.isUsableAccuracy(point.accuracyMeters)) {
@@ -121,23 +152,12 @@ class LiveDistanceTracker(
             val dt = point.timestampMs - last.timestampMs
             val hop = GpsMath.haversineMeters(last.lat, last.lon, point.lat, point.lon)
             if (GpsMath.isImpossibleJump(hop, dt)) {
-                return false
+                return recoverFromRejectedJump(point)
             }
         }
-        points += point
-        window.addLast(point)
-        trimWindow(point.timestampMs)
-        val moving = recomputeSpeed(point.timestampMs)
-        if (moving && last != null) {
-            val meters = GpsMath.haversineMeters(last.lat, last.lon, point.lat, point.lon)
-            if (meters > 0.0) {
-                totalDistanceMeters += meters
-                when (point.phase) {
-                    IntervalPhase.RUN, IntervalPhase.FREE_RUN -> runDistanceMeters += meters
-                    else -> walkDistanceMeters += meters
-                }
-            }
-        }
+        rejectedJumpStreak = 0
+        lastRejectedJump = null
+        acceptPoint(point)
         return true
     }
 
@@ -182,10 +202,82 @@ class LiveDistanceTracker(
         walkDurationSec = savedWalkDurationSec.coerceAtLeast(0)
         currentSpeedKmh = 0.0
         lastMovementAtMs = savedRoute.lastOrNull()?.timestampMs ?: 0L
+        distanceAnchor = savedRoute.lastOrNull()
+        rejectedJumpStreak = 0
+        lastRejectedJump = null
     }
 
     fun runStats(): SpeedStats = SpeedStats(runDistanceMeters, runDurationSec)
     fun walkStats(): SpeedStats = SpeedStats(walkDistanceMeters, walkDurationSec)
+
+    private fun recoverFromRejectedJump(point: RoutePoint): Boolean {
+        val previousRejected = lastRejectedJump
+        val consistentCluster = if (previousRejected != null) {
+            val clusterDt = point.timestampMs - previousRejected.timestampMs
+            val clusterHop = GpsMath.haversineMeters(
+                previousRejected.lat,
+                previousRejected.lon,
+                point.lat,
+                point.lon,
+            )
+            clusterDt > 0L &&
+                !GpsMath.isImpossibleJump(clusterHop, clusterDt) &&
+                clusterHop <= 40.0
+        } else {
+            false
+        }
+        rejectedJumpStreak = if (consistentCluster) rejectedJumpStreak + 1 else 1
+        lastRejectedJump = point
+
+        // Keep a lone teleport off the route. After several clustered fixes at the new
+        // location (typical GPS re-lock after a background gap), re-anchor without adding
+        // the impossible hop so later real movement is not measured from a stale origin.
+        if (rejectedJumpStreak >= GpsMath.JUMP_REANCHOR_STREAK) {
+            acceptPoint(point, contributeDistance = false)
+            rejectedJumpStreak = 0
+            lastRejectedJump = null
+            return true
+        }
+        return false
+    }
+
+    private fun acceptPoint(point: RoutePoint, contributeDistance: Boolean = true) {
+        points += point
+        window.addLast(point)
+        trimWindow(point.timestampMs)
+        recomputeSpeed(point.timestampMs)
+        if (contributeDistance) {
+            accumulateFromAnchor(point)
+        } else {
+            distanceAnchor = point
+        }
+    }
+
+    private fun accumulateFromAnchor(point: RoutePoint) {
+        val anchor = distanceAnchor
+        if (anchor == null) {
+            distanceAnchor = point
+            return
+        }
+        val meters = GpsMath.haversineMeters(anchor.lat, anchor.lon, point.lat, point.lon)
+        val dt = point.timestampMs - anchor.timestampMs
+        if (dt <= 0L || meters <= 0.0) return
+        if (GpsMath.isImpossibleJump(meters, dt)) return
+
+        val accuracy = point.accuracyMeters ?: anchor.accuracyMeters
+        val threshold = GpsMath.distanceAnchorThresholdMeters(accuracy)
+        val doppler = point.speedMps
+        val confirmedMovement = doppler != null && doppler >= GpsMath.CONFIRMED_MOVEMENT_MPS
+        val displaced = meters >= threshold
+        if (!confirmedMovement && !displaced) return
+
+        totalDistanceMeters += meters
+        when (point.phase) {
+            IntervalPhase.RUN, IntervalPhase.FREE_RUN -> runDistanceMeters += meters
+            else -> walkDistanceMeters += meters
+        }
+        distanceAnchor = point
+    }
 
     private fun trimWindow(nowMs: Long) {
         while (window.size > 1 && nowMs - window.first().timestampMs > GpsMath.WINDOW_KEEP_MS) {

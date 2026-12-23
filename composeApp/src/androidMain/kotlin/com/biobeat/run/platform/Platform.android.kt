@@ -220,16 +220,39 @@ actual class LocationTracker actual constructor() : LocationSource {
             override fun onProviderDisabled(provider: String) = Unit
         }
         this.listener = androidListener
-        val gpsEnabled = manager.isProviderEnabled(LocationManager.GPS_PROVIDER)
-        val provider = if (gpsEnabled) {
-            LocationManager.GPS_PROVIDER
-        } else if (manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-            LocationManager.NETWORK_PROVIDER
-        } else {
-            LocationManager.GPS_PROVIDER
+        val looper = Looper.getMainLooper()
+        val providers = buildList {
+            if (Build.VERSION.SDK_INT >= 31) {
+                add(LocationManager.FUSED_PROVIDER)
+            }
+            add(LocationManager.GPS_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
         }
-        runCatching {
-            manager.requestLocationUpdates(provider, 1000L, 0f, androidListener)
+        var registered = false
+        for (provider in providers) {
+            val available = runCatching { manager.allProviders.contains(provider) }.getOrDefault(false)
+            if (!available) continue
+            val enabled = runCatching { manager.isProviderEnabled(provider) }.getOrDefault(false)
+            if (!enabled && provider != LocationManager.FUSED_PROVIDER) continue
+            val started = runCatching {
+                manager.requestLocationUpdates(provider, 1000L, 0f, androidListener, looper)
+                true
+            }.getOrDefault(false)
+            if (started) {
+                registered = true
+                break
+            }
+        }
+        if (!registered) {
+            runCatching {
+                manager.requestLocationUpdates(
+                    LocationManager.GPS_PROVIDER,
+                    1000L,
+                    0f,
+                    androidListener,
+                    looper,
+                )
+            }
         }
     }
 

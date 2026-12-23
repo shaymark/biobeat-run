@@ -30,11 +30,11 @@ actual class PlatformRadioEngine actual constructor() : RadioEngine {
     private var routeObserver: NSObjectProtocol? = null
     private var failObserver: NSObjectProtocol? = null
 
-    override fun setListener(listener: RadioPlaybackListener?) {
+    actual override fun setListener(listener: RadioPlaybackListener?) {
         this.listener = listener
     }
 
-    override fun play(url: String, volume: Float) {
+    actual override fun play(url: String, volume: Float) {
         dispatch_async(dispatch_get_main_queue()) {
             requestedVolume = volume.coerceIn(0f, 1f)
             val nsUrl = NSURL.URLWithString(url)
@@ -62,20 +62,20 @@ actual class PlatformRadioEngine actual constructor() : RadioEngine {
         }
     }
 
-    override fun stop() {
+    actual override fun stop() {
         dispatch_async(dispatch_get_main_queue()) {
             stopInternal(notifyStopped = false)
         }
     }
 
-    override fun setVolume(volume: Float) {
+    actual override fun setVolume(volume: Float) {
         dispatch_async(dispatch_get_main_queue()) {
             requestedVolume = volume.coerceIn(0f, 1f)
             player?.volume = requestedVolume
         }
     }
 
-    override fun release() {
+    actual override fun release() {
         dispatch_async(dispatch_get_main_queue()) {
             stopInternal(notifyStopped = false)
             player = null

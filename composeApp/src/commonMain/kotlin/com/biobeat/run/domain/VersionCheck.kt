@@ -4,7 +4,7 @@ private val versionPattern = Regex("^\\d+(\\.\\d+)*$")
 
 
 /** The app version of this build. Keep in sync with versionName / CFBundleShortVersionString. */
-const val APP_VERSION_NAME = "1.19.0"
+const val APP_VERSION_NAME = "1.20.0"
 
 /** Short label shown in the profile screen, e.g. "v1.18". */
 val APP_VERSION_LABEL: String = "v" + normalizeVersion(APP_VERSION_NAME).split(".").let { parts ->
@@ -15,7 +15,7 @@ const val WEBSITE_URL = "https://biobeat-run.vercel.app/"
 
 /**
  * Normalizes a version string: trims, strips a leading "v"/"V" and any pre-release/build suffix,
- * and drops trailing ".0" parts, so "v1.19", "1.19.0" and " 1.19 " all become "1.19".
+ * and drops trailing ".0" parts, so "v1.20", "1.20.0" and " 1.20 " all become "1.20".
  * Returns "" for blank or malformed input.
  */
 fun normalizeVersion(raw: String?): String {

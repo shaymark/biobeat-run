@@ -65,11 +65,11 @@ actual class PlatformRadioEngine actual constructor() : RadioEngine {
         }
     }
 
-    override fun setListener(listener: RadioPlaybackListener?) {
+    actual override fun setListener(listener: RadioPlaybackListener?) {
         this.listener = listener
     }
 
-    override fun play(url: String, volume: Float) {
+    actual override fun play(url: String, volume: Float) {
         mainHandler.post {
             requestedVolume = volume.coerceIn(0f, 1f)
             focusDucked = false
@@ -118,20 +118,20 @@ actual class PlatformRadioEngine actual constructor() : RadioEngine {
         }
     }
 
-    override fun stop() {
+    actual override fun stop() {
         mainHandler.post {
             stopInternal(notifyStopped = false)
         }
     }
 
-    override fun setVolume(volume: Float) {
+    actual override fun setVolume(volume: Float) {
         mainHandler.post {
             requestedVolume = volume.coerceIn(0f, 1f)
             applyEffectiveVolume()
         }
     }
 
-    override fun release() {
+    actual override fun release() {
         mainHandler.post {
             stopInternal(notifyStopped = false)
             listener = null
