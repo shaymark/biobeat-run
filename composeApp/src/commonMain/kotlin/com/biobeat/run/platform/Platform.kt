@@ -15,6 +15,14 @@ expect class FileStore() {
 
 interface VoiceOutput {
     fun speak(text: String)
+    /**
+     * Interrupt any in-flight utterance and speak [text] immediately.
+     * Used for the 10..1 countdown and for segment-start / finish cues so
+     * numbers never queue behind each other or delay the next announcement.
+     */
+    fun speakNow(text: String) {
+        speak(text)
+    }
     fun beep()
     fun vibrate()
     fun shutdown()
@@ -22,6 +30,7 @@ interface VoiceOutput {
 
 expect class VoiceCoach() : VoiceOutput {
     override fun speak(text: String)
+    override fun speakNow(text: String)
     override fun beep()
     override fun vibrate()
     override fun shutdown()

@@ -180,7 +180,18 @@ actual class VoiceCoach actual constructor() : VoiceOutput {
     }
 
     actual override fun speak(text: String) {
+        speakInternal(text, flush = false)
+    }
+
+    actual override fun speakNow(text: String) {
+        speakInternal(text, flush = true)
+    }
+
+    private fun speakInternal(text: String, flush: Boolean) {
         if (text.isBlank()) return
+        if (flush) {
+            synthesizer.stopSpeakingAtBoundary(AVSpeechBoundary.AVSpeechBoundaryImmediate)
+        }
         val utterance = AVSpeechUtterance.speechUtteranceWithString(text)
         utterance.voice = AVSpeechSynthesisVoice.voiceWithLanguage("en-US")
         utterance.rate = 0.48f

@@ -121,15 +121,30 @@ actual class VoiceCoach actual constructor() : VoiceOutput, TextToSpeech.OnInitL
     }
 
     actual override fun speak(text: String) {
+        speakInternal(text, flush = false)
+    }
+
+    actual override fun speakNow(text: String) {
+        speakInternal(text, flush = true)
+    }
+
+    private fun speakInternal(text: String, flush: Boolean) {
         if (!ready || text.isBlank()) return
+        if (flush) {
+            try {
+                tts.stop()
+            } catch (_: Exception) {
+            }
+        }
         val token = ducking.begin()
         val id = "biobeat-${++utteranceSeq}-${System.currentTimeMillis()}"
         synchronized(utteranceTokens) { utteranceTokens[id] = token }
         val params = Bundle().apply {
             putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
         }
+        val queueMode = if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
         val result = try {
-            tts.speak(text, TextToSpeech.QUEUE_ADD, params, id)
+            tts.speak(text, queueMode, params, id)
         } catch (_: Exception) {
             TextToSpeech.ERROR
         }
