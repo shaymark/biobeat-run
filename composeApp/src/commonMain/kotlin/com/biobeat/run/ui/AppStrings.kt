@@ -172,6 +172,13 @@ data class AppStrings(
     val shareEnd: String,
     val customWorkoutSubtitle: String,
     val genericWorkout: String,
+    val stretchNow: String,
+    val stretchNowSubtitle: String,
+    val stretchDone: String,
+    val stretchOpenInBrowser: String,
+    val stretchLoading: String,
+    val stretchOffline: String,
+    val stretchRetry: String,
 ) {
     fun hello(name: String): String = if (isHebrew) "שלום $name" else "Hello $name"
 
@@ -451,6 +458,13 @@ fun hebrewAppStrings(): AppStrings = AppStrings(
     shareEnd = "סיום",
     customWorkoutSubtitle = "אימון מותאם אישית",
     genericWorkout = "אימון",
+    stretchNow = "עכשיו מתיחות",
+    stretchNowSubtitle = "4 מתיחות קצרות לשחרור אחרי הריצה",
+    stretchDone = "סיום",
+    stretchOpenInBrowser = "פתח בדפדפן",
+    stretchLoading = "טוען מתיחות…",
+    stretchOffline = "אין חיבור. בדקו את הרשת ונסו שוב.",
+    stretchRetry = "נסה שוב",
 )
 
 fun englishAppStrings(): AppStrings = AppStrings(
@@ -610,4 +624,11 @@ fun englishAppStrings(): AppStrings = AppStrings(
     shareEnd = "Finish",
     customWorkoutSubtitle = "Custom workout",
     genericWorkout = "Workout",
+    stretchNow = "Stretch Now",
+    stretchNowSubtitle = "4 quick post-run stretches",
+    stretchDone = "Done",
+    stretchOpenInBrowser = "Open in browser",
+    stretchLoading = "Loading stretches…",
+    stretchOffline = "No connection. Check your network and try again.",
+    stretchRetry = "Try again",
 )

@@ -102,6 +102,14 @@ private sealed class Overlay {
     data object Live : Overlay()
     data class Summary(val workout: CompletedWorkout, val newBadges: Set<String>) : Overlay()
     data class HistoryDetail(val workout: CompletedWorkout) : Overlay()
+    data class Stretch(
+        val workout: CompletedWorkout,
+        val newBadges: Set<String>,
+        val fromHistory: Boolean,
+    ) : Overlay() {
+        fun returnOverlay(): Overlay =
+            if (fromHistory) HistoryDetail(workout) else Summary(workout, newBadges)
+    }
     data object Custom : Overlay()
     data object Tips : Overlay()
     data class Flexible(val workout: WorkoutDefinition) : Overlay()
@@ -232,7 +240,7 @@ fun BiobeatRunApp() {
                     confirmLeaveWorkout = false
                     return
                 }
-                when (overlay) {
+                when (val current = overlay) {
                     Overlay.Live -> {
                         val live = runtime.state.value
                         if (live?.finished == true && (live.outdoor || live.totalDistanceMeters >= 5)) {
@@ -242,6 +250,7 @@ fun BiobeatRunApp() {
                         }
                     }
                     Overlay.None -> Unit
+                    is Overlay.Stretch -> overlay = current.returnOverlay()
                     else -> overlay = Overlay.None
                 }
             }
@@ -404,13 +413,22 @@ fun BiobeatRunApp() {
                     workout = current.workout,
                     newBadges = current.newBadges,
                     onShare = { shareCompleted(current.workout, shareDarkTheme, hebrew) },
+                    onStretch = {
+                        overlay = Overlay.Stretch(current.workout, current.newBadges, fromHistory = false)
+                    },
                     onDone = { overlay = Overlay.None },
                 )
                 is Overlay.HistoryDetail -> SummaryScreen(
                     workout = current.workout,
                     newBadges = emptySet(),
                     onShare = { shareCompleted(current.workout, shareDarkTheme, hebrew) },
+                    onStretch = {
+                        overlay = Overlay.Stretch(current.workout, emptySet(), fromHistory = true)
+                    },
                     onDone = { overlay = Overlay.None },
+                )
+                is Overlay.Stretch -> StretchScreen(
+                    onDone = { overlay = current.returnOverlay() },
                 )
                 Overlay.Custom -> CustomWorkoutScreen(
                     onBack = { overlay = Overlay.None },
@@ -800,6 +818,7 @@ private fun SummaryScreen(
     workout: CompletedWorkout,
     newBadges: Set<String>,
     onShare: suspend () -> Unit,
+    onStretch: () -> Unit,
     onDone: () -> Unit,
 ) {
     val shareScope = rememberCoroutineScope()
@@ -845,6 +864,7 @@ private fun SummaryScreen(
                         )
                     }
                 }
+                StretchNowCard(onClick = onStretch)
                 ShareWorkoutCard(
                     title = title,
                     distance = formatDistanceKm(workout.totalDistanceMeters, hebrew),
