@@ -79,7 +79,7 @@ class WorkoutRuntime(
     private var outdoor = true
     private var startedAt = 0L
     private var lastPhase: IntervalPhase? = null
-    private var halfwaySpoken = false
+    private val segmentCues = SegmentVoiceCues()
     private var lastSpokenPace = false
     private var lastTickAtMs = 0L
     private var lastCheckpointSavedAtMs = 0L
@@ -93,7 +93,7 @@ class WorkoutRuntime(
         tracker = LiveDistanceTracker(workoutStartedAtMs = startedAt)
         engine = IntervalEngine(definition.buildIntervals(withWarmupCooldown && definition.kind != WorkoutKind.FREE_RUN))
         lastPhase = engine?.snapshot()?.phase
-        halfwaySpoken = false
+        segmentCues.reset()
         lastSpokenPace = false
         keepAlive.start(definition.displayTitle(uiHebrew()))
         announcePhase(engine!!.snapshot())
@@ -152,8 +152,18 @@ class WorkoutRuntime(
         lastTickAtMs = cp.lastTickAtMs
         engine = restoredEngine
         tracker = restoredTracker
-        halfwaySpoken = cp.halfwaySpoken
         lastSpokenPace = cp.lastSpokenPace
+        if (cp.segmentCueIndex >= 0) {
+            segmentCues.restore(
+                SegmentCueState(
+                    intervalIndex = cp.segmentCueIndex,
+                    halfwaySpoken = cp.segmentHalfwaySpoken,
+                    lastCountdownSpoken = cp.lastCountdownSpoken,
+                ),
+            )
+        } else {
+            segmentCues.reset()
+        }
 
         // Catch up silently over wall-clock time elapsed while process was dead (if not paused).
         if (!cp.paused && !cp.completed) {
@@ -171,6 +181,8 @@ class WorkoutRuntime(
             lastTickAtMs = now
         }
         lastPhase = restoredEngine.snapshot().phase
+        // Silent catch-up (or an older checkpoint) must not replay cues that already passed.
+        segmentCues.markPassedCues(restoredEngine.snapshot())
 
         publish(null)
         val restoredState = _state.value
@@ -234,18 +246,28 @@ class WorkoutRuntime(
             return true
         }
         lastTickAtMs += seconds * 1000L
+        var pendingHalfway = false
+        var pendingCountdown: Int? = null
+        var phaseChanged = false
         repeat(seconds) {
             val before = eng.snapshot()
             if (before.paused || before.completed) return@repeat
             val after = eng.tick(1)
             tracker.addPhaseSeconds(before.phase, 1)
+            val cue = segmentCues.onTick(before, after)
             maybeEncourage(before, after)
-            if (after.phase != lastPhase) {
+            if (after.currentIndex != before.currentIndex) {
+                pendingHalfway = false
+                pendingCountdown = null
                 announcePhase(after)
                 lastPhase = after.phase
+                phaseChanged = true
+            } else {
+                if (cue.halfway) pendingHalfway = true
+                if (cue.countdown != null) pendingCountdown = cue.countdown
             }
             if (after.completed) {
-                voice.speak("Workout complete! Walk the Talk!")
+                voice.speakNow("Workout complete! Walk the Talk!")
                 voice.beep()
                 voice.vibrate()
                 tracker.tick(clock.nowMs())
@@ -254,6 +276,15 @@ class WorkoutRuntime(
                 updateKeepAlive()
                 stopSensors()
                 return false
+            }
+        }
+        if (!phaseChanged) {
+            when {
+                pendingCountdown != null -> voice.speakNow(pendingCountdown.toString())
+                pendingHalfway -> {
+                    voice.speak(SEGMENT_HALFWAY_VOICE)
+                    publish(uiStrings().halfwayEncouragement)
+                }
             }
         }
         publish(null)
@@ -267,7 +298,7 @@ class WorkoutRuntime(
         engine?.pause()
         lastTickAtMs = clock.nowMs()
         indoorNotifier.cancel()
-        voice.speak("Workout paused.")
+        voice.speakNow("Workout paused.")
         publish(uiStrings().pausedStatus)
         saveCheckpoint(force = true)
         updateKeepAlive()
@@ -276,7 +307,7 @@ class WorkoutRuntime(
     fun resume() {
         engine?.resume()
         lastTickAtMs = clock.nowMs()
-        voice.speak("Let's keep going.")
+        voice.speakNow("Let's keep going.")
         publish(null)
         saveCheckpoint(force = true)
         updateKeepAlive()
@@ -286,6 +317,7 @@ class WorkoutRuntime(
     fun skip() {
         val eng = engine ?: return
         val after = eng.skip()
+        segmentCues.markPassedCues(after)
         if (after.phase != lastPhase) {
             announcePhase(after)
             lastPhase = after.phase
@@ -390,20 +422,17 @@ class WorkoutRuntime(
                 runDurationSec = tracker.runDurationSec,
                 walkDurationSec = tracker.walkDurationSec,
                 route = tracker.route,
-                halfwaySpoken = halfwaySpoken,
+                halfwaySpoken = segmentCues.state.halfwaySpoken,
                 lastSpokenPace = lastSpokenPace,
+                segmentCueIndex = segmentCues.state.intervalIndex,
+                segmentHalfwaySpoken = segmentCues.state.halfwaySpoken,
+                lastCountdownSpoken = segmentCues.state.lastCountdownSpoken,
                 savedAtMs = now,
             ),
         )
     }
 
     private fun maybeEncourage(before: IntervalSnapshot, after: IntervalSnapshot) {
-        val total = after.intervals.sumOf { if (it.durationSec > 12 * 3600) 0 else it.durationSec }
-        if (!halfwaySpoken && total > 0 && after.totalElapsedSec >= total / 2) {
-            halfwaySpoken = true
-            voice.speak("Halfway there! Keep it up!")
-            publish(uiStrings().halfwayEncouragement)
-        }
         if (after.currentIndex == after.intervals.lastIndex && before.currentIndex != after.currentIndex) {
             voice.speak("Last interval! You got this!")
             publish(uiStrings().lastIntervalEncouragement)
@@ -427,7 +456,7 @@ class WorkoutRuntime(
             IntervalPhase.COOLDOWN -> "Cool down. $duration easy walk."
             IntervalPhase.FREE_RUN -> "Free run. Let's go!"
         }
-        voice.speak(text)
+        voice.speakNow(text)
         voice.beep()
         voice.vibrate()
     }

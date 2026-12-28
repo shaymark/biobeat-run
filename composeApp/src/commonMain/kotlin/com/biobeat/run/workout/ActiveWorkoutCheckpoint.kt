@@ -30,6 +30,9 @@ data class ActiveWorkoutCheckpoint(
     val route: List<RoutePoint> = emptyList(),
     val halfwaySpoken: Boolean = false,
     val lastSpokenPace: Boolean = false,
+    val segmentCueIndex: Int = -1,
+    val segmentHalfwaySpoken: Boolean = false,
+    val lastCountdownSpoken: Int = 0,
     val savedAtMs: Long,
 )
 
